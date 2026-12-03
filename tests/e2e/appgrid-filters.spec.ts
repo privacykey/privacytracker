@@ -134,3 +134,36 @@ browserFlow(
     );
   }
 );
+
+// The library tools in the page header (Custom apps, Compare, Select,
+// Export) are one grouped pill, and a pill cannot wrap. With all four on
+// it was wider than a phone, so the whole page scrolled sideways. On a
+// phone the group is a grid that fills the row instead.
+browserFlow(
+  "the apps page header does not make a phone scroll sideways",
+  async ({ page }) => {
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto("/dashboard/apps");
+      await expect(page.locator(".app-card").first()).toBeVisible();
+
+      const group = page.locator(".header-actions-group");
+      await expect(group).toBeVisible();
+      const sideways = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      );
+      expect(sideways, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+
+      // Every tool is still on screen, inside the window.
+      const boxes = await group
+        .locator(".btn")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getBoundingClientRect().right)
+        );
+      expect(boxes.length).toBeGreaterThan(1);
+      for (const right of boxes) {
+        expect(right).toBeLessThanOrEqual(width);
+      }
+    }
+  }
+);

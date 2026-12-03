@@ -2256,13 +2256,39 @@ html[data-theme-override="high-contrast"] .nav {
   border: 0;
   border-radius: 0;
 }
-.detail-hero-meta .detail-price-pill::before,
-.detail-hero-meta .detail-age-pill::before,
-.detail-hero-meta .detail-fact-pill::before,
-.detail-hero-meta .detail-a11y-chip-muted::before {
-  margin-right: 8px;
+/* The dot trails the fact before it, so a line that wraps never starts
+   with a separator. Each pill is an inline-flex row with its own gap, so
+   the margin makes the space before the dot 8px, the same as the row's
+   gap after it. */
+.detail-hero-meta
+:is(
+  .detail-version-pill,
+  .detail-price-pill,
+  .detail-age-pill,
+  .detail-fact-pill,
+  .detail-a11y-chip-muted
+):has(
+  + :is(
+      .detail-price-pill,
+      .detail-age-pill,
+      .detail-fact-pill,
+      .detail-a11y-chip-muted
+    )
+)::after {
+  margin-left: 2px;
   color: var(--text-3);
   content: "·";
+}
+.detail-hero-meta
+  :is(.detail-price-pill, .detail-age-pill):has(
+    + :is(
+        .detail-price-pill,
+        .detail-age-pill,
+        .detail-fact-pill,
+        .detail-a11y-chip-muted
+      )
+  )::after {
+  margin-left: 4px;
 }
 
 /* Hero facts (version, price, age rating, first seen) share one neutral
@@ -8879,6 +8905,19 @@ body.review-rec-print-active .review-rec-print a {
     flex-wrap: wrap;
     width: 100%;
     min-width: 0;
+  }
+  /* The library tools group is one pill, which cannot wrap, and its four
+     buttons are wider than a phone. Here it fills the row as a grid, two
+     across on a phone. */
+  .header-actions-group {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    width: 100%;
+    border-radius: var(--r-lg);
+  }
+  .header-actions-group > .btn {
+    justify-content: center;
+    min-height: 36px;
   }
 
   /* Hero reflow: centre-align a single column so the name + icon don't
