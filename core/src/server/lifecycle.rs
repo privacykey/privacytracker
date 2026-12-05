@@ -163,9 +163,16 @@ pub async fn serve_with(
     }
 
     let mut conn = crate::db::open_and_migrate(&layout.db_path)?;
-    // SQLite's per-statement profile hook feeds the slow-query ring for
+    // SQLite's per-statement profile event feeds the slow-query ring for
     // every statement this connection runs, with no call-site wrapping.
-    conn.profile(Some(diag::on_statement_profiled));
+    conn.trace_v2(
+        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,
+        Some(|event: rusqlite::trace::TraceEvent<'_>| {
+            if let rusqlite::trace::TraceEvent::Profile(stmt, elapsed) = event {
+                diag::on_statement_profiled(&stmt.sql(), elapsed);
+            }
+        }),
+    )?;
     // The scheduler-lag sampler needs the runtime, which this runs on.
     diag::start_scheduler_sampler();
 

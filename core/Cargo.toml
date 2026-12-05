@@ -25,10 +25,12 @@ path = "src/main.rs"
 # libsqlite3 and every build compiles the same SQLite version. The Node
 # side (better-sqlite3) bundles its own SQLite too; the parity harness
 # records both versions and compares the resulting schema, not the engine.
-# `trace` exposes `Connection::profile`, SQLite's own per-statement
-# timing callback — the slow-query ring reads from it instead of
-# wrapping every call site, as Node has to.
-rusqlite = { version = "0.32", features = ["bundled", "trace"] }
+# `trace` exposes `Connection::trace_v2`, whose profile event is SQLite's
+# own per-statement timing callback — the slow-query ring reads from it
+# instead of wrapping every call site, as Node has to. 0.41 bundles SQLite
+# 3.54.1; earlier releases bundle an SQLite with CVE-2026-119375
+# (RUSTSEC-2026-0459).
+rusqlite = { version = "0.41", features = ["bundled", "trace"] }
 
 # ── Phase 2: the read-only HTTP API ──────────────────────────────────
 # axum replaces `next start` as the server. Kept to the default feature

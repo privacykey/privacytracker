@@ -118,6 +118,10 @@ Going forward, changes are recorded here as they land.
   server and desktop lockfiles, and cookie to 0.18.3 in the desktop lockfile
   (RUSTSEC-2026-0523, RUSTSEC-2026-0524, RUSTSEC-2026-0538, RUSTSEC-2026-0592,
   RUSTSEC-2026-0594).
+- Update rusqlite to 0.41, so the server and the desktop app bundle SQLite
+  3.54.1 instead of 3.46.0 (RUSTSEC-2026-0459, CVE-2026-119375: an older
+  SQLite can return uninitialized memory when it opens a database beside a
+  crafted `-wal` file).
 - Remove the `zip` crate from the desktop lockfile by turning off the updater
   plugin's optional `zip` feature (RUSTSEC-2026-0367, RUSTSEC-2026-0368,
   RUSTSEC-2026-0369, RUSTSEC-2026-0429). It was compiled only for Windows,

@@ -325,9 +325,10 @@ fn slow_ring() -> &'static Mutex<SlowRing> {
     })
 }
 
-/// The `sqlite3_profile` callback. A plain `fn`, as rusqlite requires — no
-/// captured state, hence the statics. Runs on whichever thread executed
-/// the statement, inside SQLite's call, so it does the minimum.
+/// Called from the connection's `SQLITE_TRACE_PROFILE` event (lifecycle.rs)
+/// with the statement's SQL text and run time. It keeps no captured state,
+/// hence the statics. Runs on whichever thread executed the statement,
+/// inside SQLite's call, so it does the minimum.
 pub fn on_statement_profiled(sql: &str, elapsed: Duration) {
     if !PROFILING_ENABLED.load(Ordering::Relaxed) {
         return;

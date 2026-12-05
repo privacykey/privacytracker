@@ -439,9 +439,9 @@ Fixed by escaping the whole route.
   into the SQL changes which row wins and whether `baselineIsApprox` is set.
 
 **The two backends do not run the same SQLite.** `rusqlite`'s bundled
-amalgamation is 3.46.0; `better-sqlite3`'s is 3.53.2 — seven minor releases
-apart, and `just parity-schema` already prints the TypeScript side's version
-for this reason. That matters here because two behaviours this route leans on
+amalgamation is 3.54.1 (3.46.0 until `rusqlite` 0.41, taken for
+RUSTSEC-2026-0459); `better-sqlite3`'s is 3.53.2, and `just parity-schema`
+already prints the TypeScript side's version for this reason. That matters here because two behaviours this route leans on
 are decided by the query planner rather than by any `ORDER BY`:
 `buildSnapshot`'s type/category order (which becomes the stored
 `snapshot_json` byte order) and the `LIMIT 1` tie-break when several
