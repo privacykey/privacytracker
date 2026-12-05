@@ -128,6 +128,9 @@ Going forward, changes are recorded here as they land.
   and only macOS builds ship.
 - Move the Docker image's runtime to Alpine 3.24.4, which carries `musl`
   1.2.6-r3 for CVE-2026-107891 and `zlib` 1.3.2-r1 for CVE-2026-85091.
+- Install `busybox` 1.37.0-r32 (CVE-2026-140044) and OpenSSL 3.5.10
+  (CVE-2026-107494, CVE-2026-124709) in the Docker image's runtime, which
+  Alpine has published as package updates but not yet in a 3.24 image.
 - Update rustls to 0.23.46 in the server and desktop lockfiles for
   RUSTSEC-2026-0346, RUSTSEC-2026-0347, RUSTSEC-2026-0348 and RUSTSEC-2026-0349.
 

@@ -183,7 +183,14 @@ ENV PORT=3000
 # The core leaves `TZ` to the C library, which needs the zone database to
 # honour a named zone. Without it `TZ=Australia/Sydney` would quietly mean
 # UTC here, where Node answers it from its own built-in time zone data.
-RUN apk add --no-cache tzdata
+# Like the Node stages, require the patched base packages when the pinned
+# image predates an Alpine security release, and fail the build if the
+# repository has none: busybox for CVE-2026-140044, OpenSSL for
+# CVE-2026-107494 and CVE-2026-124709. busybox-binsh and ssl_client are
+# built from busybox and must move with it.
+RUN apk add --no-cache tzdata \
+  'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+  'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 
 # The same user as the Node image at the same ids, pinned rather than left
 # to `adduser -S`: an existing volume is owned 100:101, and a different id
