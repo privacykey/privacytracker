@@ -103,6 +103,34 @@ Going forward, changes are recorded here as they land.
 
 ### Security
 
+- Raise `next` to 16.4.5 for GHSA-2464-fhr4-w9xw and GHSA-673q-mjm6-r5xr
+  (critical, unauthenticated remote code execution) and GHSA-p3m5-59mp-jv5r
+  (high, denial of service through Server Actions), `dompurify` to 3.5.1
+  for GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, GHSA-c6gr-qvv4-5v3f,
+  GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j, and
+  `undici` to 7.30.2 for eight advisories fixed in 7.30.1. Next.js's server
+  and `undici` run only in the Docker image's Node rollback
+  (`BACKEND=node`) and in development.
+- Update rustls-webpki to 0.103.16 and webpki-roots to 1.0.11 in the server
+  and desktop lockfiles, and webpki-root-certs to 1.0.11 in the desktop
+  lockfile (RUSTSEC-2026-0381, RUSTSEC-2026-0382, RUSTSEC-2026-0383).
+- Update quinn-proto to 0.11.19, quinn-udp to 0.5.16 and url to 2.5.9 in the
+  server and desktop lockfiles, and cookie to 0.18.3 in the desktop lockfile
+  (RUSTSEC-2026-0523, RUSTSEC-2026-0524, RUSTSEC-2026-0538, RUSTSEC-2026-0592,
+  RUSTSEC-2026-0594).
+- Update rusqlite to 0.41, so the server and the desktop app bundle SQLite
+  3.54.1 instead of 3.46.0 (RUSTSEC-2026-0459, CVE-2026-119375: an older
+  SQLite can return uninitialized memory when it opens a database beside a
+  crafted `-wal` file).
+- Remove the `zip` crate from the desktop lockfile by turning off the updater
+  plugin's optional `zip` feature (RUSTSEC-2026-0367, RUSTSEC-2026-0368,
+  RUSTSEC-2026-0369, RUSTSEC-2026-0429). It was compiled only for Windows,
+  and only macOS builds ship.
+- Move the Docker image's runtime to Alpine 3.24.4, which carries `musl`
+  1.2.6-r3 for CVE-2026-107891 and `zlib` 1.3.2-r1 for CVE-2026-85091.
+- Install `busybox` 1.37.0-r32 (CVE-2026-140044) and OpenSSL 3.5.10
+  (CVE-2026-107494, CVE-2026-124709) in the Docker image's runtime, which
+  Alpine has published as package updates but not yet in a 3.24 image.
 - Update rustls to 0.23.46 in the server and desktop lockfiles for
   RUSTSEC-2026-0346, RUSTSEC-2026-0347, RUSTSEC-2026-0348 and RUSTSEC-2026-0349.
 

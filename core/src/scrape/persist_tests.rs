@@ -70,7 +70,7 @@ pub(crate) fn dump(conn: &Connection, tables: &[&str]) -> Value {
         let mut stmt = conn
             .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
             .unwrap();
-        let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+        let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
         let rows: Vec<Value> = stmt
             .query_map([], |r| {
                 let mut row = Map::new();
