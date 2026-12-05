@@ -100,6 +100,10 @@ Going forward, changes are recorded here as they land.
   timeline, in the bell, the sync toasts, the Activity log or the desktop
   notification. The version is still stored as Apple reports it. Activity
   rows written before this fix keep their old wording.
+- Turning off "Dev menu trigger" in Settings → Developer Options just
+  after the page loads no longer switches itself back on. The page's own
+  read of the saved setting could arrive after the click and undo it, in
+  that tab or from another open one.
 
 ### Security
 
