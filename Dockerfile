@@ -180,6 +180,14 @@ ENV PRIVACYTRACKER_NETWORK_EXPOSED=1
 # `pt-core serve` reads PORT as `next start` does, so `-e PORT=…` moves both.
 ENV PORT=3000
 
+# The same user as the Node image at the same ids, pinned rather than left
+# to `adduser -S`: an existing volume is owned 100:101, and a different id
+# here could not open the database the Node image wrote. It comes before
+# any `apk` step: upgrading busybox runs its post-upgrade script, which
+# creates a `klogd` system account at the first free ids, and on this image
+# those are 100:101.
+RUN addgroup -S -g 101 audit && adduser -S -u 100 -G audit audit
+
 # The core leaves `TZ` to the C library, which needs the zone database to
 # honour a named zone. Without it `TZ=Australia/Sydney` would quietly mean
 # UTC here, where Node answers it from its own built-in time zone data.
@@ -191,11 +199,6 @@ ENV PORT=3000
 RUN apk add --no-cache tzdata \
   'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
   'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
-
-# The same user as the Node image at the same ids, pinned rather than left
-# to `adduser -S`: an existing volume is owned 100:101, and a different id
-# here could not open the database the Node image wrote.
-RUN addgroup -S -g 101 audit && adduser -S -u 100 -G audit audit
 
 COPY --from=core-builder /usr/local/bin/pt-core /usr/local/bin/pt-core
 # Owned by root and only readable by the server: nothing it serves can be
