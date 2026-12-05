@@ -105,14 +105,19 @@ Going forward, changes are recorded here as they land.
 
 - Raise `next` to 16.4.5 for GHSA-2464-fhr4-w9xw and GHSA-673q-mjm6-r5xr
   (critical, unauthenticated remote code execution) and GHSA-p3m5-59mp-jv5r
-  (high, denial of service through Server Actions), `dompurify` to 3.4.17
-  for GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr and GHSA-c6gr-qvv4-5v3f, and
+  (high, denial of service through Server Actions), `dompurify` to 3.5.1
+  for GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, GHSA-c6gr-qvv4-5v3f,
+  GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j, and
   `undici` to 7.30.2 for eight advisories fixed in 7.30.1. Next.js's server
   and `undici` run only in the Docker image's Node rollback
   (`BACKEND=node`) and in development.
 - Update rustls-webpki to 0.103.16 and webpki-roots to 1.0.11 in the server
   and desktop lockfiles, and webpki-root-certs to 1.0.11 in the desktop
   lockfile (RUSTSEC-2026-0381, RUSTSEC-2026-0382, RUSTSEC-2026-0383).
+- Update quinn-proto to 0.11.19, quinn-udp to 0.5.16 and url to 2.5.9 in the
+  server and desktop lockfiles, and cookie to 0.18.3 in the desktop lockfile
+  (RUSTSEC-2026-0523, RUSTSEC-2026-0524, RUSTSEC-2026-0538, RUSTSEC-2026-0592,
+  RUSTSEC-2026-0594).
 - Remove the `zip` crate from the desktop lockfile by turning off the updater
   plugin's optional `zip` feature (RUSTSEC-2026-0367, RUSTSEC-2026-0368,
   RUSTSEC-2026-0369, RUSTSEC-2026-0429). It was compiled only for Windows,
