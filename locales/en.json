@@ -4675,7 +4675,7 @@
       "audit_pdf_coming_soon": "⬇ Audit bundle (PDF) — coming soon"
     },
     "companion_card": {
-      "scope_note": "A paired phone can read your app list, each app's labels and history, and the change feed. It can't change anything, and it can't see settings, backups, exports or devices.",
+      "scope_note": "A paired phone can read your app list, each app's labels and history, and the change feed. Some of your setup comes with them, including your verdicts, your privacy and accessibility profiles, who the app is set up for, and which devices each app is on. It can't change anything, and it can't open Settings, backups, exports or the device list.",
       "instance_name_label": "Name phones see",
       "instance_name_hint": "The iPhone app shows this name. It starts as this Mac's name, or \"privacytracker server\" on a server; change it before you make a code. Phones already paired pick up a new name the next time they check in.",
       "save": "Save",
@@ -4694,7 +4694,7 @@
       "qr_title": "Scan with the privacytracker iPhone app",
       "qr_scanned": "{label} is paired",
       "qr_body": "Open the app on your iPhone and scan this code, or point the Camera app at it.",
-      "qr_secret_note": "Treat this code like a password until it's scanned. Anyone who scans it can read your app list.",
+      "qr_secret_note": "Treat this code like a password. Anyone with a copy can read what a paired phone can, and a copy still works after your phone scans it. If someone else may have one, remove this phone under Paired phones.",
       "qr_expires_in": "Expires in {minutes}:{seconds} if it isn't used",
       "qr_expired": "This code expired. Make a new one.",
       "qr_alt": "Pairing code for {label}",
