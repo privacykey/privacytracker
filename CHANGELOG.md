@@ -399,8 +399,11 @@ Every change since v0.1.2 is listed in
 - Settings → Companion pairs the privacytracker iPhone app with your
   instance. Choose "Make a pairing code" and scan the QR code with the app.
   A pairing is a read-only token that can read your app list, each app's
-  labels and history, and the change feed, and nothing else: no settings,
-  backups, exports or devices, and no changes. A code that isn't scanned
+  labels and history, and the change feed. Some of your setup comes with
+  them, including your verdicts, your privacy and accessibility profiles,
+  who the app is set up for, and which devices each app is on. It cannot
+  change anything, and it cannot open Settings, backups, exports or the
+  device list. A code that isn't scanned
   within 15 minutes stops working, every paired phone is listed with when
   it was last used, and removing one ends its access at once. "Delete
   everything" ends every pairing, and backups leave pairings out.
