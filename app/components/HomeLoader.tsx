@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { type DashboardLayout, DEFAULT_LAYOUT } from "@/lib/dashboard-layout";
 import { dashboardVisits } from "@/lib/dashboard-visit";
+import { fetchFocusShared } from "@/lib/focus-client";
 import { describePurpose } from "@/lib/onboarding-purpose";
 import { isSameOriginPath } from "@/lib/same-origin-path";
 import { useFlagBundleStatus, useFlagValues } from "@/lib/use-flag-bundle";
@@ -210,7 +211,7 @@ export default function HomeLoader() {
           scopeParam
         )
       ),
-      requiredJson("/api/focus"),
+      fetchFocusShared(),
       json("/api/manual-apps"),
       json("/api/preferences"),
       (editLayoutRequested ? requiredJson : json)("/api/dashboard/layout"),
@@ -268,21 +269,20 @@ export default function HomeLoader() {
             /* the page swallowed this too */
           });
 
-          // One-shot migration marker — only now that apps are confirmed.
-          const migrate = await fetch("/api/migration-flow/consume", {
+          // One-shot migration marker — run in parallel with painting the
+          // dashboard so normal visits don't stall behind a sequential POST.
+          void fetch("/api/migration-flow/consume", {
             method: "POST",
           })
             .then((res) => (res.ok ? res.json() : null))
-            .catch(() => null);
-          if (!live) {
-            return;
-          }
-          // Checked here as well as on the server: this client never
-          // navigates anywhere but a path inside the app.
-          if (isSameOriginPath(migrate?.targetPath)) {
-            router.replace(migrate.targetPath);
-            return;
-          }
+            .then((migrate) => {
+              if (live && isSameOriginPath(migrate?.targetPath)) {
+                router.replace(migrate.targetPath);
+              }
+            })
+            .catch(() => {
+              /* non-fatal */
+            });
 
           // A change arriving while this read is in flight belongs to the next
           // visit too, even if it was not yet included in this response.

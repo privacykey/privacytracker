@@ -1,6 +1,6 @@
 "use client";
 
-import type * as ECharts from "echarts";
+import type * as ECharts from "echarts/core";
 /**
  * Thin ECharts wrapper that:
  *   - Imports echarts only on the client (Next App Router server-renders
@@ -43,6 +43,18 @@ const TOOLTIP_CHROME = {
 
 const FONT_FAMILY = "Inter, -apple-system, BlinkMacSystemFont, sans-serif";
 
+let echartsCorePromise: Promise<typeof ECharts> | null = null;
+
+function loadEChartsCore(): Promise<typeof ECharts> {
+  if (!echartsCorePromise) {
+    echartsCorePromise = import("../../../lib/echarts-lite").then((mod) => {
+      const core = mod.default;
+      registerThemesOnce(core);
+      return core;
+    });
+  }
+  return echartsCorePromise;
+}
 function registerThemesOnce(echarts: typeof ECharts) {
   if (themesRegistered) {
     return;
@@ -126,15 +138,14 @@ export default function EChart({
 
   useEffect(() => {
     let cancelled = false;
-    // Dynamically import so the ~900KB echarts bundle stays out of the SSR/
-    // initial-paint path. The first chart on a page pays the hit; subsequent
-    // charts reuse the cached module.
+    // Dynamically import tree-shaken echarts/core with only the four chart
+    // types and components this app uses, keeping ~600KB of unused chart
+    // modules out of the bundle.
     (async () => {
-      const echarts = await import("echarts");
+      const echarts = await loadEChartsCore();
       if (cancelled || !rootRef.current) {
         return;
       }
-      registerThemesOnce(echarts);
       const inst = echarts.init(rootRef.current, `privacy-${theme}`, {
         renderer: "canvas",
       });

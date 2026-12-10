@@ -103,7 +103,11 @@
       "notes_placeholder_no_verdict": "请先在上方选择一个判断，再开始写备注…",
       "imported_says": "{name} 建议",
       "imported_says_anon_name": "一位朋友",
-      "continue_button": "继续到对比（{count} 个应用）"
+      "continue_button": "继续到对比（{count} 个应用）",
+      "filter_placeholder": "筛选要审阅的应用…",
+      "filter_aria": "筛选待审阅应用",
+      "show_more_rows": "再显示 {count} 个应用",
+      "showing_rows_count": "显示 {shown}/{total} 个应用"
     },
     "compare": {
       "heading": "寻找更安全的替代品",
@@ -1998,6 +2002,9 @@
       "filter_hide_no_categories_title": "隐藏未收集任何隐私类别的应用",
       "prev_page_aria": "上一页应用",
       "next_page_aria": "下一页应用",
+      "prev_page_label": "‹ 上一页",
+      "next_page_label": "下一页 ›",
+      "page_range": "第 {start}–{end} 个应用 · 第 {page}/{totalPages} 页",
       "swatch_track": "用于跟踪你",
       "swatch_linked": "与你关联",
       "swatch_not_linked": "不与你关联",
@@ -2149,7 +2156,9 @@
     "preview_hint_tap": "点击查看",
     "preview_show_all_aria": "显示「{label}」中的全部 {count} 个应用",
     "card_app_count": "{count} 个应用",
-    "sensitive_chip": "敏感"
+    "sensitive_chip": "敏感",
+    "show_more_apps": "再显示 {count} 个应用",
+    "clear_filter": "清除筛选"
   },
   "shortlist": {
     "page_title": "候选清单",
@@ -3777,7 +3786,10 @@
     "empty_title": "尚无政策摘要",
     "empty_body": "请在「设置」中启用 AI 提供方，并重新生成隐私政策以填充此视图。",
     "missing_summary_one": "已选的 {count} 个应用尚无政策摘要 — 从应用详情页重新生成即可包含它。",
-    "missing_summary_other": "已选的 {count} 个应用尚无政策摘要 — 从应用详情页重新生成即可包含它们。"
+    "missing_summary_other": "已选的 {count} 个应用尚无政策摘要 — 从应用详情页重新生成即可包含它们。",
+    "filter_apps_placeholder": "筛选要对比的应用…",
+    "filter_apps_aria": "筛选雷达图中的应用",
+    "showing_apps_hint": "显示 {shown}/{total} 个应用 — 输入名称筛选"
   },
   "app_change_timeline": {
     "title": "变化时间线",

@@ -391,9 +391,22 @@ export default function HomeView({
     }
   };
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    },
+    []
+  );
+
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), TOAST_HOLD_MS);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => setToast(""), TOAST_HOLD_MS);
   };
 
   // Translation handles for heads-up labels and the sync-all toast

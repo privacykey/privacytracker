@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { PrivacyProfile } from "@/lib/privacy-profile";
 import { useFlagBundle } from "@/lib/use-flag-bundle";
 import { useDeviceScope, withScopeParam } from "./DeviceScopeProvider";
+import { PageSkeleton } from "./LoadingShell";
 import ShortlistView, { type ShortlistFlagState } from "./ShortlistView";
 
 /**
@@ -70,7 +71,7 @@ export default function ShortlistLoader() {
   }, [scopeReady, scopeParam]);
 
   if (!(groups && flagValues)) {
-    return null;
+    return <PageSkeleton />;
   }
 
   const flags: ShortlistFlagState = {
@@ -92,6 +93,7 @@ export default function ShortlistLoader() {
       flags={flags}
       initialGroups={groups}
       initialProfile={profile}
+      skipMountRefresh
     />
   );
 }

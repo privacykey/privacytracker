@@ -82,6 +82,39 @@ function formatCountdown(remainingMs: number, t: Translator): string {
       });
 }
 
+const RATE_LIMIT_DEDUPE_MS = 2000;
+let rateLimitCache: { data: RateLimitStatusResponse; at: number } | null = null;
+let rateLimitInFlight: Promise<RateLimitStatusResponse | null> | null = null;
+
+function fetchRateLimitStatusShared(
+  force = false
+): Promise<RateLimitStatusResponse | null> {
+  if (
+    !force &&
+    rateLimitCache &&
+    Date.now() - rateLimitCache.at < RATE_LIMIT_DEDUPE_MS
+  ) {
+    return Promise.resolve(rateLimitCache.data);
+  }
+  if (!rateLimitInFlight) {
+    rateLimitInFlight = fetch("/api/rate-limit/status", { cache: "no-store" })
+      .then((res) =>
+        res.ok ? (res.json() as Promise<RateLimitStatusResponse>) : null
+      )
+      .then((data) => {
+        if (data) {
+          rateLimitCache = { data, at: Date.now() };
+        }
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => {
+        rateLimitInFlight = null;
+      });
+  }
+  return rateLimitInFlight;
+}
+
 export default function RateLimitBanner({
   category,
   onResume,
@@ -100,26 +133,24 @@ export default function RateLimitBanner({
   // Latch so we don't fire onResume twice per countdown.
   const resumedRef = useRef(false);
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/rate-limit/status", { cache: "no-store" });
-      if (!res.ok) {
+  const fetchStatus = useCallback(
+    async (force = false) => {
+      const data = await fetchRateLimitStatusShared(force);
+      if (!data) {
         return;
       }
-      const data = (await res.json()) as RateLimitStatusResponse;
       const next = data[category];
       setSnapshot(next);
       if (next.active) {
         // Re-arm the resume latch when a fresh 429 lands during a countdown.
         resumedRef.current = false;
       }
-    } catch {
-      // Network failure is non-fatal — keep the previous snapshot.
-    }
-  }, [category]);
+    },
+    [category]
+  );
 
-  // Initial fetch + interval. Polling only runs while a cooldown is
-  // active unless `pollWhenIdle` is true.
+  // Initial fetch + interval (paused while hidden). Polling only runs while a
+  // cooldown is active unless `pollWhenIdle` is true.
   useEffect(() => {
     void fetchStatus();
     const isActive = snapshot?.active ?? false;
@@ -127,10 +158,19 @@ export default function RateLimitBanner({
       return;
     }
     const id = setInterval(() => {
-      void fetchStatus();
+      if (!document.hidden) {
+        void fetchStatus(true);
+      }
     }, pollIntervalMs);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void fetchStatus(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
     // snapshot.active retriggers this effect to start/stop the interval.
   }, [fetchStatus, snapshot?.active, pollIntervalMs, pollWhenIdle]);
@@ -176,6 +216,7 @@ export default function RateLimitBanner({
         body: JSON.stringify({ category }),
       });
       if (res.ok) {
+        rateLimitCache = null;
         // Optimistically hide the banner; next poll confirms.
         resumedRef.current = true;
         setSnapshot((prev) =>

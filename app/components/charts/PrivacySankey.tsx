@@ -96,11 +96,16 @@ function prettyKind(t: SankeyT, nodeName: string): string {
   return "";
 }
 
-export default function PrivacySankey() {
+export default function PrivacySankey({
+  initialData,
+}: {
+  initialData?: MatrixData | null;
+} = {}) {
   const tSankey = useTranslations("privacy_sankey");
   const tA11y = useTranslations("chart_a11y");
-  const [data, setData] = useState<MatrixData | null>(null);
+  const [fetchedData, setFetchedData] = useState<MatrixData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const data = initialData === undefined ? fetchedData : initialData;
   // Name of the currently locked node (e.g. "app:1234"). When set, we bake
   // visual dimming into the option directly — ECharts' own
   // `dispatchAction('highlight')` + `focus: 'adjacency'` + `blur` chain is
@@ -118,6 +123,9 @@ export default function PrivacySankey() {
   const colors = useChartColors();
 
   useEffect(() => {
+    if (initialData !== undefined) {
+      return;
+    }
     let live = true;
     fetch("/api/stats/matrix")
       .then((r) =>
@@ -125,7 +133,7 @@ export default function PrivacySankey() {
       )
       .then((d) => {
         if (live) {
-          setData(d);
+          setFetchedData(d);
         }
       })
       .catch((e) => {
@@ -136,7 +144,7 @@ export default function PrivacySankey() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialData !== undefined]);
 
   /**
    * Name → friendly label map. Keyed by the *internal* node name (with

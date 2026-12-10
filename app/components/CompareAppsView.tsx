@@ -143,6 +143,15 @@ interface CompareAppsViewProps {
    *      decision when the user navigates back.
    */
   fromReview?: boolean;
+  /** Optional pre-loaded tracked library list (e.g. from StatsView's shared matrix) to avoid a duplicate unpaginated /api/apps fetch. */
+  initialLibrary?: Array<{
+    developer?: string | null;
+    iconUrl?: string | null;
+    id: string;
+    name: string;
+  }>;
+  /** Optional pre-loaded privacy profile (e.g. from StatsView) to avoid a duplicate /api/privacy-profile fetch. */
+  initialProfile?: PrivacyProfile | null;
   /**
    * Pre-populate slot A (or slot B, if pinnedSlot === 'B') with a spec
    * string — `id:<appId>` for a tracked app or `url:<storeUrl>` for an
@@ -177,6 +186,8 @@ interface CompareAppsViewProps {
 export default function CompareAppsView({
   initialSpec,
   initialSpecOther,
+  initialLibrary,
+  initialProfile,
   pinnedSlot = "A",
   lockPinned = false,
   fromReview = false,
@@ -186,7 +197,18 @@ export default function CompareAppsView({
   // Per-cell privacy chip copy is composed dynamically and remains
   // English in v1.
   const tCompare = useTranslations("compare");
-  const [library, setLibrary] = useState<LibraryApp[]>([]);
+  const [fetchedLibrary, setFetchedLibrary] = useState<LibraryApp[]>([]);
+  const library = useMemo<LibraryApp[]>(() => {
+    if (initialLibrary !== undefined) {
+      return initialLibrary.map((a) => ({
+        id: String(a.id),
+        name: String(a.name),
+        iconUrl: String(a.iconUrl ?? ""),
+        developer: String(a.developer ?? ""),
+      }));
+    }
+    return fetchedLibrary;
+  }, [initialLibrary, fetchedLibrary]);
   const [slotA, setSlotA] = useState<SlotState>({ kind: "empty" });
   const [slotB, setSlotB] = useState<SlotState>({ kind: "empty" });
   const [specA, setSpecA] = useState<string | null>(() => {
@@ -222,10 +244,13 @@ export default function CompareAppsView({
   }, [initialSpec, pinnedSlot]);
 
   useEffect(() => {
+    if (initialLibrary !== undefined) {
+      return;
+    }
     fetch("/api/apps")
       .then((r) => (r.ok ? r.json() : []))
       .then((apps: any[]) =>
-        setLibrary(
+        setFetchedLibrary(
           apps.map((a) => ({
             id: String(a.id),
             name: String(a.name),
@@ -237,15 +262,22 @@ export default function CompareAppsView({
       .catch(() => {
         /* keeps slots usable via App Store search even if DB is empty */
       });
-  }, []);
+  }, [initialLibrary !== undefined]);
 
   // Hydrate the saved privacy profile so each category row in the
   // comparison grid can show a "matches your preference" verdict. The
   // profile endpoint is authoritative — if the user hasn't set one this
   // stays `null` and all profile-aware UI quietly falls back to the old
   // severity-only view.
-  const [profile, setProfile] = useState<PrivacyProfile | null>(null);
+  const [fetchedProfile, setFetchedProfile] = useState<PrivacyProfile | null>(
+    null
+  );
+  const profile =
+    initialProfile === undefined ? fetchedProfile : initialProfile;
   useEffect(() => {
+    if (initialProfile !== undefined) {
+      return;
+    }
     let live = true;
     fetch("/api/privacy-profile")
       .then((r) =>
@@ -255,7 +287,7 @@ export default function CompareAppsView({
         if (!(live && body)) {
           return;
         }
-        setProfile(body.profile ?? null);
+        setFetchedProfile(body.profile ?? null);
       })
       .catch(() => {
         /* optional — the grid still renders without a profile */
@@ -263,7 +295,7 @@ export default function CompareAppsView({
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialProfile !== undefined]);
 
   // Accessibility profile — mirrors the privacy profile fetch above. Drives
   // the preference key card + teal row chrome on the Accessibility tab.
