@@ -243,12 +243,39 @@ export function getRecentPolicyChange(
     return null;
   }
 
-  const current = getCurrentPolicyVersion(appId);
+  const current = db
+    .prepare(
+      `SELECT id, app_id, content_hash, first_fetched_at
+         FROM privacy_policy_versions
+        WHERE app_id = ?
+        ORDER BY last_fetched_at DESC
+        LIMIT 1`
+    )
+    .get(appId) as
+    | {
+        id: string;
+        app_id: string;
+        content_hash: string;
+        first_fetched_at: number;
+      }
+    | undefined;
   if (!current) {
     return null;
   }
 
-  const previous = getPreviousPolicyVersion(current.id);
+  const previous = db
+    .prepare(
+      `SELECT id
+         FROM privacy_policy_versions
+        WHERE app_id = ?
+          AND content_hash != ?
+          AND first_fetched_at < ?
+        ORDER BY first_fetched_at DESC
+        LIMIT 1`
+    )
+    .get(current.app_id, current.content_hash, current.first_fetched_at) as
+    | { id: string }
+    | undefined;
   if (!previous) {
     return null;
   }

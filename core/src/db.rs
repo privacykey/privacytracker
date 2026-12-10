@@ -38,8 +38,11 @@ pub fn open_and_migrate(path: &Path) -> rusqlite::Result<Connection> {
 
     // Pragma order and values mirror db.ts exactly.
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "busy_timeout", 5000)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.pragma_update(None, "cache_size", -64000)?;
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
 
     // 1. The full CREATE TABLE / CREATE INDEX block, verbatim from db.ts.
     conn.execute_batch(SCHEMA_SQL)?;
@@ -350,6 +353,44 @@ pub fn open_and_migrate(path: &Path) -> rusqlite::Result<Connection> {
     if let Err(e) = conn.execute_batch(POLICY_VERSIONS_SEED_SQL) {
         warn("privacy_policy_versions backfill", &e);
     }
+
+    // 18. Post-migration performance indexes (mirrored in lib/db.ts).
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_policy_analyses_running
+           ON privacy_policy_analyses(run_status) WHERE run_status = 'running';
+         CREATE INDEX IF NOT EXISTS idx_privacy_snapshots_changes_time
+           ON privacy_snapshots(scraped_at DESC) WHERE changes_detected > 0;
+         CREATE INDEX IF NOT EXISTS idx_privacy_snapshots_scraped_at
+           ON privacy_snapshots(scraped_at);
+         CREATE INDEX IF NOT EXISTS idx_privacy_snapshots_wayback
+           ON privacy_snapshots(source) WHERE source = 'wayback';
+         CREATE INDEX IF NOT EXISTS idx_apps_name_id
+           ON apps(name, id);
+         CREATE INDEX IF NOT EXISTS idx_apps_last_synced
+           ON apps(lastSynced);
+         CREATE INDEX IF NOT EXISTS idx_import_items_app_id
+           ON import_items(app_id);
+         CREATE INDEX IF NOT EXISTS idx_import_items_removed_app_id
+           ON import_items(removed_app_id);
+         CREATE INDEX IF NOT EXISTS idx_notifications_app_id
+           ON notifications(app_id);
+         CREATE INDEX IF NOT EXISTS idx_notifications_read_created
+           ON notifications(read, created_at);
+         CREATE INDEX IF NOT EXISTS idx_privacy_data_types_category
+           ON privacy_data_types(category_id);
+         CREATE INDEX IF NOT EXISTS idx_privacy_purposes_type
+           ON privacy_purposes(type_id);
+         CREATE INDEX IF NOT EXISTS idx_policy_versions_app_last
+           ON privacy_policy_versions(app_id, last_fetched_at DESC);
+         CREATE INDEX IF NOT EXISTS idx_policy_versions_app_first
+           ON privacy_policy_versions(app_id, first_fetched_at DESC);
+         CREATE INDEX IF NOT EXISTS idx_annotations_deleted
+           ON annotations(deleted_at) WHERE deleted_at IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_change_review_actions_time
+           ON change_review_actions(acted_at);
+         CREATE INDEX IF NOT EXISTS idx_imports_device
+           ON imports(device_id);",
+    )?;
 
     Ok(conn)
 }

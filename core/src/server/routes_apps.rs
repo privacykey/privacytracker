@@ -64,7 +64,9 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
     //    `1` and a bare `?changelog` all miss and land on branch 2. NOTE: no
     //    existence check here, so an unknown id is `[]`, not a 404.
     if let (Some(id), Some("true")) = (id, changelog) {
-        return match get_changelog(&conn, id, 50, None) {
+        let res = get_changelog(&conn, id, 50, None);
+        drop(conn);
+        return match res {
             Ok(rows) => json_ok(&rows),
             Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
         };
@@ -73,7 +75,9 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
     // 2. `?id=X` — checked BEFORE view/limit, so both of those are ignored
     //    when an id is present.
     if let Some(id) = id {
-        return match get_app_with_privacy(&conn, id) {
+        let res = get_app_with_privacy(&conn, id);
+        drop(conn);
+        return match res {
             Ok(Some(app)) => json_ok(&app),
             Ok(None) => json_error(StatusCode::NOT_FOUND, "Not found"),
             Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
@@ -87,7 +91,9 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
 
     // 3. `?view=grouped` — strict equality; checked before `limit`.
     if view == Some("grouped") {
-        return match get_grouped_privacy_view(&conn, &scope) {
+        let res = get_grouped_privacy_view(&conn, &scope);
+        drop(conn);
+        return match res {
             Ok(groups) => json_ok(&groups),
             Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
         };
@@ -106,6 +112,7 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
         let (limit, offset) = match (limit, offset) {
             (Some(l), Some(o)) if (1..=MAX_PAGE_LIMIT).contains(&l) && o >= 0 => (l, o),
             _ => {
+                drop(conn);
                 return json_error(
                     StatusCode::BAD_REQUEST,
                     // The dash is U+2013 EN DASH in the Node source.
@@ -121,7 +128,10 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
             count_apps(&conn, &scope),
         ) {
             (Ok(apps), Ok(total)) => (apps, total),
-            _ => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
+            _ => {
+                drop(conn);
+                return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error");
+            }
         };
 
         // `meta=grid` bundles the four side-band maps scoped to this page's
@@ -139,13 +149,15 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
             match build_app_grid_meta(&conn, &ids) {
                 Ok(meta) => Some(meta),
                 Err(_) => {
-                    return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+                    drop(conn);
+                    return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error");
                 }
             }
         } else {
             None
         };
 
+        drop(conn);
         return json_ok(&PageBody {
             apps,
             total,
@@ -157,7 +169,9 @@ pub async fn apps(State(state): State<AppState>, Query(q): Query<Params>) -> Res
 
     // 5. Bare — the documented public contract: the whole fleet as an array,
     //    or the part of it on the devices `?devices=` names.
-    match get_all_apps_scoped(&conn, &scope) {
+    let res = get_all_apps_scoped(&conn, &scope);
+    drop(conn);
+    match res {
         Ok(apps) => json_ok(&apps),
         Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
     }

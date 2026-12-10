@@ -4,7 +4,8 @@ use super::{grid_meta, scope::Scope};
 use crate::{jsdate::js_iso_string, jsstr::js_keyed_object};
 use rusqlite::{types::Value as SqlValue, Connection};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::OnceLock;
 
 pub(super) const DAY: i64 = 86_400_000;
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -17,8 +18,12 @@ pub(super) fn query(
         .query_map(rusqlite::params_from_iter(params), super::row::row_to_json)?
         .collect()
 }
-pub(super) fn metadata() -> Value {
-    serde_json::from_str(include_str!("stats_meta.json")).expect("generated metadata")
+static STATS_META: OnceLock<Value> = OnceLock::new();
+
+pub(super) fn metadata() -> &'static Value {
+    STATS_META.get_or_init(|| {
+        serde_json::from_str(include_str!("stats_meta.json")).expect("generated metadata")
+    })
 }
 pub(super) fn number(v: &Value) -> i64 {
     v.as_i64().unwrap_or(0)
@@ -47,29 +52,47 @@ pub(super) fn summary(conn: &Connection, scope: &Scope, now: i64) -> Result<Valu
             super::row::column(r, "c")
         })
     };
-    let total_apps = count(
-        format!("SELECT COUNT(*) as c FROM apps{}", apps("WHERE")),
-        &p,
+    let stale_cutoff = now - 30 * DAY;
+    let mut app_agg_p = vec![SqlValue::Integer(stale_cutoff)];
+    app_agg_p.extend(p.clone());
+    let (total_apps, changed, stale, with_a11y, evaluated) = conn.query_row(
+        &format!(
+            "SELECT COUNT(*) AS total, \
+                    COALESCE(SUM(CASE WHEN changeCount > 0 THEN 1 ELSE 0 END), 0) AS changed, \
+                    COALESCE(SUM(CASE WHEN lastSynced < ? THEN 1 ELSE 0 END), 0) AS stale, \
+                    COALESCE(SUM(CASE WHEN hasAccessibilityLabels = 1 THEN 1 ELSE 0 END), 0) AS with_a11y, \
+                    COALESCE(SUM(CASE WHEN hasAccessibilityLabels IS NOT NULL THEN 1 ELSE 0 END), 0) AS evaluated \
+               FROM apps{}",
+            apps("WHERE")
+        ),
+        rusqlite::params_from_iter(&app_agg_p),
+        |r| {
+            Ok((
+                super::row::column(r, "total")?,
+                super::row::column(r, "changed")?,
+                super::row::column(r, "stale")?,
+                super::row::column(r, "with_a11y")?,
+                super::row::column(r, "evaluated")?,
+            ))
+        },
     )?;
     let cats = scope.by_id("AND", "pt2.app_id");
-    let total_categories = count(format!("SELECT COUNT(*) as c FROM privacy_categories pc JOIN privacy_types pt2 ON pt2.id = pc.type_id WHERE pc.type_id IS NOT NULL{cats}"), &p)?;
-    let unique = count(format!("SELECT COUNT(DISTINCT pc.identifier) as c FROM privacy_categories pc JOIN privacy_types pt2 ON pt2.id = pc.type_id WHERE pc.type_id IS NOT NULL{cats}"), &p)?;
-    let changed = count(
-        format!(
-            "SELECT COUNT(*) as c FROM apps WHERE changeCount > 0{}",
-            apps("AND")
+    let (total_categories, unique) = conn.query_row(
+        &format!(
+            "SELECT COUNT(*) AS total, COUNT(DISTINCT pc.identifier) AS uniq \
+               FROM privacy_categories pc \
+               JOIN privacy_types pt2 ON pt2.id = pc.type_id \
+              WHERE pc.type_id IS NOT NULL{cats}"
         ),
-        &p,
+        rusqlite::params_from_iter(&p),
+        |r| {
+            Ok((
+                super::row::column(r, "total")?,
+                super::row::column(r, "uniq")?,
+            ))
+        },
     )?;
-    let mut stale_p = vec![SqlValue::Integer(now - 30 * DAY)];
-    stale_p.extend(p.clone());
-    let stale = count(
-        format!(
-            "SELECT COUNT(*) as c FROM apps WHERE lastSynced < ?{}",
-            apps("AND")
-        ),
-        &stale_p,
-    )?;
+    let stale_p = app_agg_p;
     let syncs = count(
         format!(
             "SELECT COUNT(*) as c FROM privacy_snapshots ps{}",
@@ -89,20 +112,6 @@ pub(super) fn summary(conn: &Connection, scope: &Scope, now: i64) -> Result<Valu
     } else {
         0
     };
-    let with_a11y = count(
-        format!(
-            "SELECT COUNT(*) as c FROM apps WHERE hasAccessibilityLabels = 1{}",
-            apps("AND")
-        ),
-        &p,
-    )?;
-    let evaluated = count(
-        format!(
-            "SELECT COUNT(*) as c FROM apps WHERE hasAccessibilityLabels IS NOT NULL{}",
-            apps("AND")
-        ),
-        &p,
-    )?;
     let mut coverage = query(conn, &format!("SELECT af.identifier, MIN(af.title) AS title, COUNT(DISTINCT af.app_id) AS appCount FROM accessibility_features af {} GROUP BY af.identifier ORDER BY appCount DESC, title ASC", scope.by_id("WHERE", "af.app_id")), &p)?;
     let mut a11y = Vec::new();
     for c in metadata()["accessibility"].as_array().unwrap() {
@@ -131,39 +140,68 @@ pub(super) fn summary(conn: &Connection, scope: &Scope, now: i64) -> Result<Valu
 }
 
 pub(super) fn matrix(conn: &Connection) -> Result<Value> {
-    let apps = query(conn, "SELECT a.id, a.name, a.iconUrl, a.developer, (SELECT COUNT(DISTINCT c.identifier) FROM privacy_categories c JOIN privacy_types t ON t.id = c.type_id WHERE t.app_id = a.id) AS categoryCount FROM apps a ORDER BY a.name COLLATE NOCASE", &[])?;
-    let rows = query(conn, "SELECT t.app_id AS appId, t.identifier AS sev, c.identifier AS cat FROM privacy_categories c JOIN privacy_types t ON t.id = c.type_id", &[])?;
+    let mut apps = query(
+        conn,
+        "SELECT a.id, a.name, a.iconUrl, a.developer FROM apps a ORDER BY a.name COLLATE NOCASE",
+        &[],
+    )?;
     let meta = metadata();
     let severities = meta["severities"].as_array().unwrap();
     let mut cells: Map<String, Value> = Map::new();
     let mut counts: BTreeMap<String, HashSet<String>> = BTreeMap::new();
-    let rank = |v: &Value| match v.as_str() {
-        Some("DATA_USED_TO_TRACK_YOU") => 3,
-        Some("DATA_LINKED_TO_YOU") => 2,
-        Some("DATA_NOT_LINKED_TO_YOU") => 1,
+    let mut all_cats_by_app: HashMap<String, HashSet<String>> = HashMap::new();
+    let rank_str = |s: &str| match s {
+        "DATA_USED_TO_TRACK_YOU" => 3,
+        "DATA_LINKED_TO_YOU" => 2,
+        "DATA_NOT_LINKED_TO_YOU" => 1,
         _ => 0,
     };
-    for row in rows {
-        if rank(&row["sev"]) == 0 {
-            continue;
+    {
+        let mut stmt = conn.prepare_cached(
+            "SELECT t.app_id, t.identifier, c.identifier \
+               FROM privacy_categories c \
+               JOIN privacy_types t ON t.id = c.type_id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, sev, cat) = row?;
+            all_cats_by_app
+                .entry(id.clone())
+                .or_default()
+                .insert(cat.clone());
+            let r = rank_str(&sev);
+            if r == 0 {
+                continue;
+            }
+            let cell = cells
+                .entry(id.clone())
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .unwrap();
+            if cell
+                .get(&cat)
+                .and_then(Value::as_str)
+                .map_or(true, |prev| r > rank_str(prev))
+            {
+                cell.insert(cat.clone(), Value::String(sev));
+            }
+            counts.entry(cat).or_default().insert(id);
         }
-        let id = text(&row["appId"]);
-        let cat = text(&row["cat"]);
-        let cell = cells
-            .entry(id.to_owned())
-            .or_insert_with(|| json!({}))
-            .as_object_mut()
-            .unwrap();
-        if cell
-            .get(cat)
-            .map_or(true, |prev| rank(&row["sev"]) > rank(prev))
-        {
-            cell.insert(cat.to_owned(), row["sev"].clone());
+    }
+    for app in &mut apps {
+        let count = app["id"]
+            .as_str()
+            .and_then(|id| all_cats_by_app.get(id))
+            .map_or(0, HashSet::len);
+        if let Some(obj) = app.as_object_mut() {
+            obj.insert("categoryCount".into(), json!(count));
         }
-        counts
-            .entry(cat.to_owned())
-            .or_default()
-            .insert(id.to_owned());
     }
     let mut categories = Vec::new();
     for c in meta["categories"].as_array().unwrap() {
@@ -322,48 +360,83 @@ pub(super) fn timeline(
     } else {
         ""
     };
-    let rows = query(conn,&format!("SELECT scraped_at AS ts, changes_summary AS changes FROM privacy_snapshots WHERE changes_detected = 1 AND scraped_at >= ? AND scraped_at <= ? {filter}"),&params)?;
-    let syncs = query(conn,&format!("SELECT scraped_at AS ts FROM privacy_snapshots WHERE scraped_at >= ? AND scraped_at <= ? {filter}"),&params)?;
-    let reviews = query(conn,&format!("SELECT acted_at AS ts FROM change_review_actions WHERE acted_at >= ? AND acted_at <= ? {filter}"),&params)?;
-    let mut buckets = BTreeMap::new();
+    let mut buckets: BTreeMap<String, [i64; 8]> = BTreeMap::new();
     let mut total = 0;
-    for r in rows {
-        let entries = if truthy(&r["changes"]) {
-            match parse_json(&r["changes"]) {
-                Ok(v) => v,
-                Err(_) => continue,
-            }
-        } else {
-            json!([])
-        };
-        let key = bucket_key(number(&r["ts"]), kind);
-        let point = buckets
-            .entry(key.clone())
-            .or_insert_with(|| empty_point(&key));
-        for e in entries.as_array().ok_or("changes is not iterable")? {
-            if e.is_null() {
-                return Err("null change".into());
-            }
-            let field = match (e["category"].as_str(), e["type"].as_str()) {
-                (Some("accessibility"), Some("added")) => "accessibilityAdded",
-                (Some("accessibility"), Some("removed")) => "accessibilityRemoved",
-                (Some("accessibility"), _) => continue,
-                (_, Some(t @ ("added" | "removed" | "modified" | "policy"))) => t,
-                _ => continue,
+    {
+        let sql = format!(
+            "SELECT scraped_at, changes_summary FROM privacy_snapshots \
+              WHERE changes_detected = 1 AND scraped_at >= ? AND scraped_at <= ? {filter}"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(&params), |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+        for row in rows {
+            let (ts, changes) = row?;
+            let entries: Value = match changes.as_deref() {
+                Some(s) if !s.is_empty() => match serde_json::from_str(s) {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                },
+                _ => json!([]),
             };
-            point[field] = json!(number(&point[field]) + 1);
-            total += 1;
+            let key = bucket_key(ts, kind);
+            let counts = buckets.entry(key).or_insert([0; 8]);
+            for e in entries.as_array().ok_or("changes is not iterable")? {
+                if e.is_null() {
+                    return Err("null change".into());
+                }
+                let idx = match (e["category"].as_str(), e["type"].as_str()) {
+                    (Some("accessibility"), Some("added")) => 4,
+                    (Some("accessibility"), Some("removed")) => 5,
+                    (Some("accessibility"), _) => continue,
+                    (_, Some("added")) => 0,
+                    (_, Some("removed")) => 1,
+                    (_, Some("modified")) => 2,
+                    (_, Some("policy")) => 3,
+                    _ => continue,
+                };
+                counts[idx] += 1;
+                total += 1;
+            }
         }
     }
-    for (rows, field) in [(syncs, "syncs"), (reviews, "reviews")] {
-        for r in rows {
-            let key = bucket_key(number(&r["ts"]), kind);
-            let point = buckets
-                .entry(key.clone())
-                .or_insert_with(|| empty_point(&key));
-            point[field] = json!(number(&point[field]) + 1);
+    for (sql, idx) in [
+        (
+            format!(
+                "SELECT scraped_at FROM privacy_snapshots \
+                  WHERE scraped_at >= ? AND scraped_at <= ? {filter}"
+            ),
+            6usize,
+        ),
+        (
+            format!(
+                "SELECT acted_at FROM change_review_actions \
+                  WHERE acted_at >= ? AND acted_at <= ? {filter}"
+            ),
+            7usize,
+        ),
+    ] {
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(&params), |r| r.get::<_, i64>(0))?;
+        for ts in rows {
+            let key = bucket_key(ts?, kind);
+            buckets.entry(key).or_insert([0; 8])[idx] += 1;
         }
     }
+    let build_point = |key: &str, c: [i64; 8]| -> Value {
+        json!({
+            "bucket": key,
+            "added": c[0],
+            "removed": c[1],
+            "modified": c[2],
+            "policy": c[3],
+            "accessibilityAdded": c[4],
+            "accessibilityRemoved": c[5],
+            "syncs": c[6],
+            "reviews": c[7]
+        })
+    };
     let mut points = Vec::new();
     // Invalid Dates make Node's fill loop skip entirely, even with a forced bucket.
     if from.abs() <= 8.64e15 && to.abs() <= 8.64e15 {
@@ -374,7 +447,11 @@ pub(super) fn timeline(
         }
         while cursor as f64 <= to {
             let key = bucket_key(cursor, kind);
-            points.push(buckets.remove(&key).unwrap_or_else(|| empty_point(&key)));
+            let point = match buckets.remove(&key) {
+                Some(c) => build_point(&key, c),
+                None => empty_point(&key),
+            };
+            points.push(point);
             cursor = if kind == "month" {
                 let (y, m, _) = date_parts(cursor);
                 days_from_civil(y + i64::from(m == 12), if m == 12 { 1 } else { m + 1 }, 1) * DAY

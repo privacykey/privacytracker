@@ -28,6 +28,8 @@
 //! ported unknown-device backfill), so `read-parity.mjs` refuses a copy on
 //! which that would fire. See `core/README.md`.
 
+use std::collections::HashMap;
+
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
@@ -142,59 +144,99 @@ fn build_all_footprints(
     if app_ids.is_some_and(|ids| ids.is_empty()) {
         return Ok(Vec::new());
     }
-    let filter = app_ids
-        .map(|ids| format!(" WHERE t.app_id IN ({})", vec!["?"; ids.len()].join(", ")))
-        .unwrap_or_default();
-    let sql = format!(
-        "SELECT t.app_id AS app_id, c.identifier AS identifier, t.identifier AS type_identifier \
-           FROM privacy_categories c \
-           JOIN privacy_types t ON c.type_id = t.id{filter}"
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let params: Vec<&dyn rusqlite::ToSql> = app_ids
-        .unwrap_or(&[])
-        .iter()
-        .map(|s| s as &dyn rusqlite::ToSql)
-        .collect();
-    let rows = stmt.query_map(params.as_slice(), |row| {
-        Ok((
-            row.get::<_, String>("app_id")?,
-            row.get::<_, Option<String>>("identifier")?
-                .unwrap_or_default(),
-            row.get::<_, Option<String>>("type_identifier")?
-                .unwrap_or_default(),
-        ))
-    })?;
-
-    // Map<app_id, rows> in first-seen order, then rowsToFootprint per app.
+    // Map<app_id, rows> in first-seen order, with O(1) HashMap index.
     let mut by_app: Vec<(String, TierMap)> = Vec::new();
-    for row in rows {
-        let (app_id, identifier, type_identifier) = row?;
-        let entry = match by_app.iter_mut().find(|(a, _)| *a == app_id) {
-            Some(e) => e,
+    let mut idx_by_app: HashMap<String, usize> = HashMap::new();
+
+    let mut process_row = |app_id: String, identifier: String, type_identifier: String| {
+        let entry_idx = match idx_by_app.get(&app_id).copied() {
+            Some(i) => i,
             None => {
-                by_app.push((app_id.clone(), Vec::new()));
-                by_app.last_mut().unwrap()
+                let i = by_app.len();
+                idx_by_app.insert(app_id.clone(), i);
+                by_app.push((app_id, Vec::new()));
+                i
             }
         };
         let Some(tier) = type_to_tier(&type_identifier) else {
-            continue;
+            return;
         };
-        // "not_collected" never comes from a type identifier, but the guard
-        // is in the Node source and costs nothing.
         if tier == "not_collected" {
-            continue;
+            return;
         }
-        match entry.1.iter_mut().find(|(k, _)| *k == identifier) {
+        let tier_map = &mut by_app[entry_idx].1;
+        match tier_map.iter_mut().find(|(k, _)| *k == identifier) {
             Some((_, existing)) => {
                 if tier_rank(tier) > tier_rank(existing) {
                     *existing = tier.to_string();
                 }
             }
-            None => entry.1.push((identifier, tier.to_string())),
+            None => tier_map.push((identifier, tier.to_string())),
+        }
+    };
+
+    if let Some(ids) = app_ids {
+        for chunk in ids.chunks(500) {
+            let filter = format!(" WHERE t.app_id IN ({})", vec!["?"; chunk.len()].join(", "));
+            let sql = format!(
+                "SELECT t.app_id AS app_id, c.identifier AS identifier, t.identifier AS type_identifier \
+                   FROM privacy_categories c \
+                   JOIN privacy_types t ON c.type_id = t.id{filter}"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let params: Vec<&dyn rusqlite::ToSql> =
+                chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+            let rows = stmt.query_map(params.as_slice(), |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                ))
+            })?;
+            for row in rows {
+                let (app_id, identifier, type_identifier) = row?;
+                process_row(app_id, identifier, type_identifier);
+            }
+        }
+    } else {
+        let mut stmt = conn.prepare_cached(
+            "SELECT t.app_id AS app_id, c.identifier AS identifier, t.identifier AS type_identifier \
+               FROM privacy_categories c \
+               JOIN privacy_types t ON c.type_id = t.id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            ))
+        })?;
+        for row in rows {
+            let (app_id, identifier, type_identifier) = row?;
+            process_row(app_id, identifier, type_identifier);
         }
     }
     Ok(by_app)
+}
+
+/// Fast zero-allocation check equivalent to
+/// `!compute_profile_mismatch(Some(profile), footprint).mismatches.is_empty()`.
+#[allow(dead_code)]
+fn has_any_profile_mismatch(profile: &[(String, String)], footprint: &[(String, String)]) -> bool {
+    if profile.is_empty() {
+        return false;
+    }
+    for (category, observed) in footprint {
+        let Some((_, allowed)) = profile.iter().find(|(k, _)| k == category) else {
+            continue;
+        };
+        if let (Some(o), Some(a)) = (tier_rank(observed), tier_rank(allowed)) {
+            if o - a >= 1 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub(crate) struct Mismatch {
@@ -337,13 +379,17 @@ pub(super) fn get_profile_badges_by_app(
         return Ok(Value::Object(Map::new()));
     }
     let footprints = build_all_footprints(conn, Some(app_ids))?;
+    let fp_idx: HashMap<&str, usize> = footprints
+        .iter()
+        .enumerate()
+        .map(|(i, (a, _))| (a.as_str(), i))
+        .collect();
     let empty: TierMap = Vec::new();
     let mut pairs = Vec::with_capacity(app_ids.len());
     for id in app_ids {
-        let footprint = footprints
-            .iter()
-            .find(|(a, _)| a == id)
-            .map(|(_, f)| f.as_slice())
+        let footprint = fp_idx
+            .get(id.as_str())
+            .map(|&i| footprints[i].1.as_slice())
             .unwrap_or(&empty);
         let result = compute_profile_mismatch(Some(&profile), footprint);
         if !result.profile_active {
@@ -388,13 +434,16 @@ fn get_pending_change_categories_by_app(
 
     // (app_id, [privacy, accessibility, policy]) in first-seen order.
     let mut buckets: Vec<(String, [bool; 3])> = Vec::new();
+    let mut idx_by_app: HashMap<String, usize> = HashMap::new();
     for row in rows {
         let (app_id, summary) = row?;
-        let idx = match buckets.iter().position(|(a, _)| *a == app_id) {
+        let idx = match idx_by_app.get(&app_id).copied() {
             Some(i) => i,
             None => {
+                let i = buckets.len();
+                idx_by_app.insert(app_id.clone(), i);
                 buckets.push((app_id, [false; 3]));
-                buckets.len() - 1
+                i
             }
         };
         let b = &mut buckets[idx].1;
@@ -466,11 +515,15 @@ fn get_user_verdicts_by_app(conn: &Connection, app_ids: &[String]) -> rusqlite::
         ))
     })?;
     let mut pairs: Vec<(String, Value)> = Vec::new();
+    let mut idx_by_app: HashMap<String, usize> = HashMap::new();
     for row in rows {
         let (app_id, verdict) = row?;
-        match pairs.iter_mut().find(|(a, _)| *a == app_id) {
-            Some((_, v)) => *v = verdict,
-            None => pairs.push((app_id, verdict)),
+        match idx_by_app.get(&app_id).copied() {
+            Some(i) => pairs[i].1 = verdict,
+            None => {
+                idx_by_app.insert(app_id.clone(), pairs.len());
+                pairs.push((app_id, verdict));
+            }
         }
     }
     Ok(js_keyed_object(pairs))
@@ -495,11 +548,15 @@ fn get_app_device_map(conn: &Connection, app_ids: &[String]) -> rusqlite::Result
         ))
     })?;
     let mut pairs: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut idx_by_app: HashMap<String, usize> = HashMap::new();
     for row in rows {
         let (app_id, device_id) = row?;
-        match pairs.iter_mut().find(|(a, _)| *a == app_id) {
-            Some((_, list)) => list.push(device_id),
-            None => pairs.push((app_id, vec![device_id])),
+        match idx_by_app.get(&app_id).copied() {
+            Some(i) => pairs[i].1.push(device_id),
+            None => {
+                idx_by_app.insert(app_id.clone(), pairs.len());
+                pairs.push((app_id, vec![device_id]));
+            }
         }
     }
     Ok(js_keyed_object(
@@ -575,13 +632,26 @@ pub(super) fn mismatched_apps(
         ),
         &scope.params(),
     )?;
-    let footprints = build_all_footprints(conn, None)?;
+    let footprints = if scope.all() {
+        build_all_footprints(conn, None)?
+    } else {
+        let ids: Vec<String> = apps
+            .iter()
+            .filter_map(|a| a["id"].as_str().map(str::to_owned))
+            .collect();
+        build_all_footprints(conn, Some(&ids))?
+    };
+    let fp_idx: HashMap<&str, usize> = footprints
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (id.as_str(), i))
+        .collect();
     let mut out = Vec::new();
     for app in apps {
-        let fp = footprints
-            .iter()
-            .find(|(id, _)| app["id"] == *id)
-            .map(|(_, f)| f.as_slice())
+        let fp = app["id"]
+            .as_str()
+            .and_then(|id| fp_idx.get(id).copied())
+            .map(|i| footprints[i].1.as_slice())
             .unwrap_or(&[]);
         let result = compute_profile_mismatch(Some(&profile), fp);
         if !result.mismatches.is_empty() {
@@ -613,26 +683,62 @@ pub(super) fn mismatch_count(
     let Some(profile) = get_privacy_profile(conn)? else {
         return Ok(0);
     };
-    let allowed = scope.allowed(conn);
-    Ok(build_all_footprints(conn, None)?
+    if profile.is_empty() {
+        return Ok(0);
+    }
+    let allowed_ranks: HashMap<&str, i64> = profile
         .iter()
-        .filter(|(id, fp)| {
-            allowed.as_ref().map_or(true, |ids| ids.contains(id))
-                && !compute_profile_mismatch(Some(&profile), fp)
-                    .mismatches
-                    .is_empty()
-        })
-        .count())
+        .filter_map(|(cat, tier)| tier_rank(tier).map(|r| (cat.as_str(), r)))
+        .collect();
+    if allowed_ranks.is_empty() {
+        return Ok(0);
+    }
+    let allowed_apps = scope.allowed(conn);
+    let mut mismatched: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.app_id, c.identifier, t.identifier \
+           FROM privacy_categories c \
+           JOIN privacy_types t ON c.type_id = t.id",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let app_id_ref = row.get_ref(0)?.as_str().unwrap_or("");
+        if mismatched.contains(app_id_ref) {
+            continue;
+        }
+        if let Some(ref set) = allowed_apps {
+            if !set.contains(app_id_ref) {
+                continue;
+            }
+        }
+        let type_id = row.get_ref(2)?.as_str().unwrap_or("");
+        let Some(tier) = type_to_tier(type_id) else {
+            continue;
+        };
+        if tier == "not_collected" {
+            continue;
+        }
+        let cat = row.get_ref(1)?.as_str().unwrap_or("");
+        if let (Some(&allowed), Some(obs)) = (allowed_ranks.get(cat), tier_rank(tier)) {
+            if obs - allowed >= 1 {
+                mismatched.insert(app_id_ref.to_owned());
+            }
+        }
+    }
+    Ok(mismatched.len())
 }
 
 /// Shortlist candidates without any category rows have no footprint, hence
 /// no badge (unlike a tracked grid app with an empty footprint).
-pub(super) fn candidate_badges(conn: &Connection) -> rusqlite::Result<Value> {
+pub(super) fn candidate_badges_for(
+    conn: &Connection,
+    app_ids: Option<&[String]>,
+) -> rusqlite::Result<Value> {
     let Some(profile) = get_privacy_profile(conn)? else {
         return Ok(serde_json::json!({}));
     };
     let mut pairs = Vec::new();
-    for (id, fp) in build_all_footprints(conn, None)? {
+    for (id, fp) in build_all_footprints(conn, app_ids)? {
         let result = compute_profile_mismatch(Some(&profile), &fp);
         if result.profile_active {
             pairs.push((id, summarise_badge(&result)));
@@ -641,14 +747,18 @@ pub(super) fn candidate_badges(conn: &Connection) -> rusqlite::Result<Value> {
     Ok(js_keyed_object(pairs))
 }
 
-/// Both shortlist decorations share Node's single full-footprint scan.
-pub(super) fn shortlist_profile_maps(conn: &Connection) -> rusqlite::Result<(Value, Value)> {
+/// Both shortlist decorations share Node's single footprint scan, scoped to
+/// the relevant source + candidate IDs when provided.
+pub(super) fn shortlist_profile_maps_for(
+    conn: &Connection,
+    app_ids: Option<&[String]>,
+) -> rusqlite::Result<(Value, Value)> {
     let Some(profile) = get_privacy_profile(conn)? else {
         return Ok((serde_json::json!({}), serde_json::json!({})));
     };
     let mut badges = Vec::new();
     let mut mismatches = Vec::new();
-    for (id, fp) in build_all_footprints(conn, None)? {
+    for (id, fp) in build_all_footprints(conn, app_ids)? {
         let result = compute_profile_mismatch(Some(&profile), &fp);
         if result.profile_active {
             badges.push((id.clone(), summarise_badge(&result)));
