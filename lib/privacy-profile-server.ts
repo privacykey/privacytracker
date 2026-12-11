@@ -117,25 +117,43 @@ export function buildAllFootprints(
   if (appIds && appIds.length === 0) {
     return new Map();
   }
-  const idFilter = appIds
-    ? ` WHERE t.app_id IN (${appIds.map(() => "?").join(", ")})`
-    : "";
-  const rows = db
-    .prepare(
-      `SELECT t.app_id AS app_id, c.identifier AS identifier, t.identifier AS type_identifier
-       FROM privacy_categories c
-       JOIN privacy_types t ON c.type_id = t.id${idFilter}`
-    )
-    .all(...(appIds ?? [])) as Array<FootprintRow & { app_id: string }>;
-
   const byApp = new Map<string, FootprintRow[]>();
-  for (const row of rows) {
-    const list = byApp.get(row.app_id) ?? [];
-    list.push({
-      identifier: row.identifier,
-      type_identifier: row.type_identifier,
-    });
-    byApp.set(row.app_id, list);
+  const addRows = (rows: Array<FootprintRow & { app_id: string }>) => {
+    for (const row of rows) {
+      let list = byApp.get(row.app_id);
+      if (!list) {
+        list = [];
+        byApp.set(row.app_id, list);
+      }
+      list.push({
+        identifier: row.identifier,
+        type_identifier: row.type_identifier,
+      });
+    }
+  };
+  if (appIds) {
+    const CHUNK = 500;
+    for (let i = 0; i < appIds.length; i += CHUNK) {
+      const chunk = appIds.slice(i, i + CHUNK);
+      const rows = db
+        .prepare(
+          `SELECT t.app_id AS app_id, c.identifier AS identifier, t.identifier AS type_identifier
+           FROM privacy_categories c
+           JOIN privacy_types t ON c.type_id = t.id
+           WHERE t.app_id IN (${chunk.map(() => "?").join(", ")})`
+        )
+        .all(...chunk) as Array<FootprintRow & { app_id: string }>;
+      addRows(rows);
+    }
+  } else {
+    const rows = db
+      .prepare(
+        `SELECT t.app_id AS app_id, c.identifier AS identifier, t.identifier AS type_identifier
+         FROM privacy_categories c
+         JOIN privacy_types t ON c.type_id = t.id`
+      )
+      .all() as Array<FootprintRow & { app_id: string }>;
+    addRows(rows);
   }
 
   const out = new Map<string, AppProfileFootprint>();
@@ -173,7 +191,9 @@ export function getMismatchedApps(scope?: DeviceScope): AppMismatchSummary[] {
     iconUrl?: string;
     developer?: string;
   }>;
-  const footprints = buildAllFootprints();
+  const footprints = fragment
+    ? buildAllFootprints(apps.map((a) => a.id))
+    : buildAllFootprints();
 
   const out: AppMismatchSummary[] = [];
   for (const app of apps) {
@@ -215,16 +235,12 @@ export function getMismatchCountsByApp(
     return new Map();
   }
 
-  // Filtered against the scope's id set rather than re-querying: the
-  // footprints are already built in memory here, so the id lookup is
-  // cheaper than a second pass over privacy_categories.
   const allowed = scope ? getScopedAppIds(scope) : null;
-  const footprints = buildAllFootprints();
+  const footprints = allowed
+    ? buildAllFootprints([...allowed])
+    : buildAllFootprints();
   const out = new Map<string, number>();
   for (const [appId, footprint] of footprints) {
-    if (allowed && !allowed.has(appId)) {
-      continue;
-    }
     const result = computeProfileMismatch(profile, footprint);
     if (result.count > 0) {
       out.set(appId, result.count);

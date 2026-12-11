@@ -165,12 +165,23 @@ function buildFootprintFromCells(
   return { worstByCategory: worst };
 }
 
-export default function PrivacyHeatmap() {
+export default function PrivacyHeatmap({
+  initialData,
+  initialProfile,
+}: {
+  initialData?: MatrixData | null;
+  initialProfile?: PrivacyProfile | null;
+} = {}) {
   const tCharts = useTranslations("stats.charts");
   const tA11y = useTranslations("chart_a11y");
-  const [data, setData] = useState<MatrixData | null>(null);
+  const [fetchedData, setFetchedData] = useState<MatrixData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [profile, setProfile] = useState<PrivacyProfile | null>(null);
+  const [fetchedProfile, setFetchedProfile] = useState<PrivacyProfile | null>(
+    null
+  );
+  const data = initialData === undefined ? fetchedData : initialData;
+  const profile =
+    initialProfile === undefined ? fetchedProfile : initialProfile;
   const shapesMode = useShapesMode();
   // Theme-resolved CSS tokens — canvas fills can't use var(), so the cell
   // colours below re-resolve whenever the light/dark/HC theme changes.
@@ -189,6 +200,9 @@ export default function PrivacyHeatmap() {
   const [showPref, setShowPref] = useState(true);
 
   useEffect(() => {
+    if (initialData !== undefined) {
+      return;
+    }
     let live = true;
     fetch("/api/stats/matrix")
       .then((r) =>
@@ -196,7 +210,7 @@ export default function PrivacyHeatmap() {
       )
       .then((d) => {
         if (live) {
-          setData(d);
+          setFetchedData(d);
         }
       })
       .catch((e) => {
@@ -207,9 +221,12 @@ export default function PrivacyHeatmap() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialData !== undefined]);
 
   useEffect(() => {
+    if (initialProfile !== undefined) {
+      return;
+    }
     // Profile is optional — a 404 or error just means "no profile set", which
     // we already handle gracefully by disabling the off-profile toggle.
     let live = true;
@@ -217,7 +234,7 @@ export default function PrivacyHeatmap() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (live) {
-          setProfile(d?.profile ?? null);
+          setFetchedProfile(d?.profile ?? null);
         }
       })
       .catch(() => {
@@ -226,7 +243,7 @@ export default function PrivacyHeatmap() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialProfile !== undefined]);
 
   const profileActive =
     !!profile && Object.values(profile).some((v) => typeof v === "string");

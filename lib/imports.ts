@@ -266,36 +266,60 @@ export async function addImportItemsAsync(
   const { runBulkWrite } =
     require("./db-worker-client") as typeof import("./db-worker-client");
 
-  const findExisting = db.prepare(
-    `SELECT * FROM import_items
-       WHERE import_id = ? AND query = ?
-       ORDER BY rowid LIMIT 1`
-  );
+  // Preload existing items for this import in one query (first rowid per query
+  // wins, matching `WHERE import_id = ? AND query = ? ORDER BY rowid LIMIT 1`).
+  const existingByQuery = new Map<string, ImportItemRecord>();
+  for (const row of db
+    .prepare(
+      "SELECT * FROM import_items WHERE import_id = ? ORDER BY rowid ASC"
+    )
+    .all(importId) as ImportItemRecord[]) {
+    if (!existingByQuery.has(row.query)) {
+      existingByQuery.set(row.query, row);
+    }
+  }
 
-  // Phase 1 (sync, on main thread): build the statement plan + the
-  // result rows. This phase does N small reads + N pushes to
-  // arrays — fast enough that it doesn't visibly block the UI even
-  // for a 200-row batch.
+  // Batch-check referenced appIds against `apps` in chunked IN queries instead
+  // of one SELECT per item.
+  const candidateAppIds = Array.from(
+    new Set(
+      items
+        .map((item) => item.appId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    )
+  );
+  const knownAppIds = new Set<string>();
+  if (candidateAppIds.length === 1) {
+    const resolved = resolveSafeAppId(candidateAppIds[0]);
+    if (resolved) {
+      knownAppIds.add(resolved);
+    }
+  } else {
+    for (let i = 0; i < candidateAppIds.length; i += 500) {
+      const chunk = candidateAppIds.slice(i, i + 500);
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = db
+        .prepare(`SELECT id FROM apps WHERE id IN (${placeholders})`)
+        .all(...chunk) as { id: string }[];
+      for (const r of rows) {
+        knownAppIds.add(r.id);
+      }
+    }
+  }
+
   interface Statement {
     params: unknown[];
     sql: string;
   }
   const statements: Statement[] = [];
   const results: ImportItemRow[] = [];
-  const safeAppIdCache = new Map<string, string | null>();
   const cachedResolveSafeAppId = (
     appId: string | null | undefined
   ): string | null => {
     if (!appId) {
       return null;
     }
-    const cached = safeAppIdCache.get(appId);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const safeAppId = resolveSafeAppId(appId);
-    safeAppIdCache.set(appId, safeAppId);
-    return safeAppId;
+    return knownAppIds.has(appId) ? appId : null;
   };
 
   const INSERT_SQL = `INSERT INTO import_items (
@@ -304,9 +328,7 @@ export async function addImportItemsAsync(
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
   for (const item of items) {
-    const existing = findExisting.get(importId, item.query) as
-      | ImportItemRecord
-      | undefined;
+    const existing = existingByQuery.get(item.query);
 
     if (existing) {
       if (existing.status === "removed") {

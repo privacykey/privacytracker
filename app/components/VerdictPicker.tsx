@@ -129,11 +129,30 @@ export default function VerdictPicker({
   // showPicker is implicit — falls through when neither summary nor reason
   // matches (no verdict yet, or the user clicked "Change my decision").
 
-  // Re-fetch on mount to catch any verdicts that landed via imports
-  // since the page was rendered. The initial server-rendered list
-  // covers the common case; this just keeps the panel honest after
-  // an in-session bundle import.
+  // Sync local state when the parent supplies updated initialVerdicts
+  // (e.g. ReviewRecommendationsView rows already hydrated from /api/review-queue).
   useEffect(() => {
+    if (initialVerdicts === undefined) {
+      return;
+    }
+    const next = splitVerdicts(initialVerdicts);
+    setState((s) => ({
+      ...s,
+      loading: false,
+      user: next.user,
+      imported: next.imported,
+      rationale: next.user?.rationale ?? s.rationale,
+    }));
+  }, [initialVerdicts]);
+
+  // Fetch verdicts on mount ONLY when the parent did not already supply
+  // them. On ReviewRecommendationsView (which mounts one picker per row
+  // from a freshly-fetched /api/review-queue payload), skipping this
+  // eliminates N+1 concurrent GET /api/verdicts requests on page load.
+  useEffect(() => {
+    if (initialVerdicts !== undefined) {
+      return;
+    }
     let live = true;
     setState((s) => ({ ...s, loading: true }));
     fetch(`/api/verdicts?appId=${encodeURIComponent(appId)}`)
@@ -167,7 +186,7 @@ export default function VerdictPicker({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t* is a stable next-intl translator; including it forces a re-run on every render
-  }, [appId]);
+  }, [appId, initialVerdicts !== undefined]);
 
   // ── Cmd+Z undo for verdict mutations ───────────────────────────────
   // The destructive verdict operations (set / clear) overwrite the

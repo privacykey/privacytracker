@@ -16,6 +16,7 @@ import {
   SCOPE_ALL,
   serialiseScopeParam,
 } from "@/lib/device-scope";
+import { clearFocusCache, fetchFocusShared } from "@/lib/focus-client";
 
 /**
  * Client-side holder for the global device scope.
@@ -241,8 +242,7 @@ export default function DeviceScopeProvider({
       return;
     }
     let live = true;
-    fetch("/api/focus")
-      .then((res) => (res.ok ? res.json() : null))
+    fetchFocusShared()
       .then((json) => {
         if (live && json?.audience) {
           setAudienceState(json.audience);
@@ -340,6 +340,7 @@ export default function DeviceScopeProvider({
         if (!res.ok) {
           return false;
         }
+        clearFocusCache();
         setAudienceState(next);
         return true;
       } catch {

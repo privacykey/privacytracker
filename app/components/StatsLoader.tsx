@@ -41,6 +41,7 @@ export default function StatsLoader() {
     Parameters<typeof StatsView>[0]["stats"] | null
   >(null);
   const [trackAccessibility, setTrackAccessibility] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
   const flagValues = useFlagBundle(STATS_FLAG_KEYS);
   const [failed, setFailed] = useState(false);
   const tError = useTranslations("loader_error");
@@ -84,7 +85,7 @@ export default function StatsLoader() {
     return () => {
       live = false;
     };
-  }, [scopeReady, scopeParam]);
+  }, [scopeReady, scopeParam, refreshTick]);
 
   // A failed /api/stats used to leave this page blank forever (the old
   // server page bounced to /onboard, which was hardly better for an
@@ -125,13 +126,21 @@ export default function StatsLoader() {
     offProfileCard: flagValues["flag.stats.off_profile_card"],
   };
 
-  return (
-    <RequireAppsGate>
-      <StatsView
-        flags={flags}
-        stats={stats}
-        trackAccessibility={trackAccessibility}
-      />
-    </RequireAppsGate>
+  const view = (
+    <StatsView
+      flags={flags}
+      onRefresh={() => setRefreshTick((n) => n + 1)}
+      stats={stats}
+      trackAccessibility={trackAccessibility}
+    />
   );
+
+  // Skip the extra /api/apps?limit=1 gate round-trip when /api/stats already
+  // proved tracked apps exist; keep RequireAppsGate when totalApps === 0 so
+  // empty installs redirect to /onboard as before.
+  if (stats.totalApps > 0) {
+    return view;
+  }
+
+  return <RequireAppsGate>{view}</RequireAppsGate>;
 }

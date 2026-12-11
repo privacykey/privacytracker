@@ -3,14 +3,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORY_META } from "../../lib/privacy-meta";
+import type { PrivacyProfile } from "../../lib/privacy-profile";
 import {
   formatRelativeTime,
   type RelativeTranslator,
   STATS_RELATIVE_TIERS,
 } from "../../lib/relative-time";
 import type { StatsData } from "../../lib/stats";
+import type { MatrixData } from "../../lib/stats-views-shared";
 import AccessibilityFigureGlyph from "./AccessibilityFigureGlyph";
 import CompareAppsView from "./CompareAppsView";
 import PrivacyHeatmap from "./charts/PrivacyHeatmap";
@@ -177,6 +179,7 @@ export default function StatsView({
   stats,
   trackAccessibility = true,
   flags,
+  onRefresh,
 }: {
   stats: StatsData;
   /**
@@ -188,6 +191,8 @@ export default function StatsView({
   trackAccessibility?: boolean;
   /** Round 3 wave G — flag.stats.* values resolved server-side. */
   flags?: StatsFlagState;
+  /** Soft-refresh callback from StatsLoader after re-syncing a stale app. */
+  onRefresh?: () => void;
 }) {
   // i18n — page title + the eleven panel headings. The dense per-panel
   // chart labels and tooltips remain English in v1; tracked under the
@@ -217,6 +222,72 @@ export default function StatsView({
 
   const [reSyncing, setReSyncing] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Shared chart data fetched once at the StatsView level so Heatmap,
+  // SmallMultiples, Sankey, and Radar don't each fire duplicate multi-MB
+  // /api/stats/matrix, /api/privacy-profile, and /api/apps requests.
+  const needsMatrix =
+    f.vizHeatmap ||
+    f.vizSmallMultiples ||
+    f.vizSankey ||
+    f.vizRadar ||
+    f.vizCompare;
+  const needsProfile = f.vizHeatmap || f.vizSmallMultiples || f.vizCompare;
+  const [sharedMatrix, setSharedMatrix] = useState<MatrixData | null>(null);
+  const [sharedProfile, setSharedProfile] = useState<
+    PrivacyProfile | null | undefined
+  >(needsProfile ? undefined : null);
+
+  useEffect(() => {
+    if (!needsMatrix) {
+      return;
+    }
+    let live = true;
+    fetch("/api/stats/matrix")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: MatrixData | null) => {
+        if (live && d) {
+          setSharedMatrix(d);
+        }
+      })
+      .catch(() => {
+        /* child charts show their own empty/error fallback */
+      });
+    return () => {
+      live = false;
+    };
+  }, [needsMatrix]);
+
+  useEffect(() => {
+    if (!needsProfile) {
+      return;
+    }
+    let live = true;
+    fetch("/api/privacy-profile")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (live) {
+          setSharedProfile(d?.profile ?? null);
+        }
+      })
+      .catch(() => {
+        if (live) {
+          setSharedProfile(null);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [needsProfile]);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    },
+    []
+  );
   // null = radar hasn't reported yet (still loading); true = keep panel;
   // false = no app has a policy summary, hide the whole panel chrome so
   // the Stats page doesn't end on a heading with no content.
@@ -290,7 +361,10 @@ export default function StatsView({
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3000);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => setToast(""), 3000);
   };
 
   const reSyncApp = async (url: string, name: string, id: string) => {
@@ -302,7 +376,11 @@ export default function StatsView({
         body: JSON.stringify({ urls: [url], resync: true }),
       });
       showToast(tStats("toast_synced", { name }));
-      setTimeout(() => window.location.reload(), 1000);
+      if (onRefresh) {
+        onRefresh();
+      } else {
+        setTimeout(() => window.location.reload(), 1000);
+      }
     } catch (error) {
       console.error(`[stats] Re-sync failed for ${name} (${url}):`, error);
       showToast(tStats("toast_sync_failed"));
@@ -748,7 +826,10 @@ export default function StatsView({
         <section className="glass-card stats-panel" style={{ marginTop: 24 }}>
           <h2 className="stats-panel-title">{tPanels("privacy_heatmap")}</h2>
           <p className="stats-panel-sub">{tSubs("privacy_heatmap")}</p>
-          <PrivacyHeatmap />
+          <PrivacyHeatmap
+            initialData={sharedMatrix}
+            initialProfile={sharedProfile ?? null}
+          />
         </section>
       )}
 
@@ -767,7 +848,12 @@ export default function StatsView({
         <section className="glass-card stats-panel" style={{ marginTop: 24 }}>
           <h2 className="stats-panel-title">{tPanels("compare_apps")}</h2>
           <p className="stats-panel-sub">{tSubs("compare_apps")}</p>
-          <CompareAppsView />
+          <CompareAppsView
+            initialLibrary={
+              needsMatrix ? (sharedMatrix?.apps ?? []) : undefined
+            }
+            initialProfile={sharedProfile ?? null}
+          />
         </section>
       )}
 
@@ -778,7 +864,11 @@ export default function StatsView({
             {tPanels("per_app_severity")}
           </h2>
           <p className="stats-panel-sub">{tSubs("per_app_severity")}</p>
-          <SmallMultiples labelledBy="stats-per-app-severity-title" />
+          <SmallMultiples
+            initialData={sharedMatrix}
+            initialProfile={sharedProfile ?? null}
+            labelledBy="stats-per-app-severity-title"
+          />
         </section>
       )}
 
@@ -787,7 +877,7 @@ export default function StatsView({
         <section className="glass-card stats-panel" style={{ marginTop: 24 }}>
           <h2 className="stats-panel-title">{tPanels("severity_flow")}</h2>
           <p className="stats-panel-sub">{tSubs("severity_flow")}</p>
-          <PrivacySankey />
+          <PrivacySankey initialData={sharedMatrix} />
         </section>
       )}
 
@@ -796,7 +886,10 @@ export default function StatsView({
         <section className="glass-card stats-panel" style={{ marginTop: 24 }}>
           <h2 className="stats-panel-title">{tPanels("policy_fingerprint")}</h2>
           <p className="stats-panel-sub">{tSubs("policy_fingerprint")}</p>
-          <PrivacyRadar onStatusChange={handleRadarStatus} />
+          <PrivacyRadar
+            initialApps={needsMatrix ? (sharedMatrix?.apps ?? []) : undefined}
+            onStatusChange={handleRadarStatus}
+          />
         </section>
       )}
 

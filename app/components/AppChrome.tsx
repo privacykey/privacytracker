@@ -1,8 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useFlagBundle, useFlagBundleStatus } from "@/lib/use-flag-bundle";
 import AboutModal from "./AboutModal";
 import AccessibilityEntryButton from "./AccessibilityEntryButton";
@@ -10,8 +11,86 @@ import AccessibilityQuickToggles from "./AccessibilityQuickToggles";
 import AdminTokenBridge from "./AdminTokenBridge";
 import ClientDiagnosticsBoot from "./ClientDiagnosticsBoot";
 import DeviceScopeProvider from "./DeviceScopeProvider";
-import DevMenu from "./DevMenu";
 import ExternalLinkBridge from "./ExternalLinkBridge";
+
+// DevMenu (~2,100 LOC) is only mounted when the per-device opt-in is on, so
+// load it lazily instead of shipping it on every route's initial bundle.
+const DevMenu = dynamic(() => import("./DevMenu"), { ssr: false });
+
+const DEV_MENU_KEY = "dev-menu-on";
+let devMenuStatePromise: Promise<boolean> | null = null;
+
+function readDevMenuApiOnce(): Promise<boolean> {
+  if (!devMenuStatePromise) {
+    devMenuStatePromise = fetch("/api/dev-menu-state")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { enabled?: boolean } | null) => d?.enabled === true)
+      .catch(() => false);
+  }
+  return devMenuStatePromise;
+}
+
+function DevMenuGate() {
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    const readLocal = () => {
+      try {
+        return localStorage.getItem(DEV_MENU_KEY) === "true";
+      } catch {
+        return false;
+      }
+    };
+    if (readLocal()) {
+      setEnabled(true);
+    } else {
+      let live = true;
+      void readDevMenuApiOnce().then((serverOn) => {
+        if (live && serverOn) {
+          try {
+            localStorage.setItem(DEV_MENU_KEY, "true");
+          } catch {
+            /* private browsing */
+          }
+          setEnabled(true);
+        }
+      });
+      // Keep listening for same-tab / cross-tab toggle even while off.
+      const onStorage = (e: StorageEvent) => {
+        if (e.key === DEV_MENU_KEY) {
+          setEnabled(e.newValue === "true");
+        }
+      };
+      const onSameTab = () => setEnabled(readLocal());
+      window.addEventListener("storage", onStorage);
+      window.addEventListener("dev-menu:changed", onSameTab);
+      window.addEventListener("floating-flags:changed", onSameTab);
+      return () => {
+        live = false;
+        window.removeEventListener("storage", onStorage);
+        window.removeEventListener("dev-menu:changed", onSameTab);
+        window.removeEventListener("floating-flags:changed", onSameTab);
+      };
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DEV_MENU_KEY) {
+        setEnabled(e.newValue === "true");
+      }
+    };
+    const onSameTab = () => setEnabled(readLocal());
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("dev-menu:changed", onSameTab);
+    window.addEventListener("floating-flags:changed", onSameTab);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("dev-menu:changed", onSameTab);
+      window.removeEventListener("floating-flags:changed", onSameTab);
+    };
+  }, []);
+
+  return enabled ? <DevMenu /> : null;
+}
+
 import FlagHighlightHandler from "./FlagHighlightHandler";
 import FocusPreviewBanner from "./FocusPreviewBanner";
 import { ImportQueueProvider } from "./ImportQueueProvider";
@@ -205,10 +284,8 @@ function ChromeBody({
               right cluster (About, shortcuts, a11y) under one region.
               Widgets are flag-gated; the landmark always renders. */}
             <footer className="app-footer-landmark">
-              {/* Dev menu — gated on flag.devopts.visible + the
-                `dev-menu-on` localStorage opt-in. Renders null when
-                either gate is off. */}
-              <DevMenu />
+              {/* Dev menu — lazy-loaded only when dev-menu-on is enabled. */}
+              <DevMenuGate />
               {/* Reposition the Next.js dev indicator above our cluster.
                 Renders null in production. */}
               <NextDevIndicatorRepositioner />

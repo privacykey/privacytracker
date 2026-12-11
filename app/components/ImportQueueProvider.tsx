@@ -338,17 +338,28 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     unmountedRef.current = false;
-    // First poll shortly after mount, then on an interval.
+    // First poll shortly after mount, then on an interval (paused while hidden).
     const first = setTimeout(() => {
-      void refresh();
+      if (!document.hidden) {
+        void refresh();
+      }
     }, 2000);
     const tick = setInterval(() => {
-      void refresh();
+      if (!document.hidden) {
+        void refresh();
+      }
     }, POLL_INTERVAL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       unmountedRef.current = true;
       clearTimeout(first);
       clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisibility);
       // Don't complete() here — leaving the task visible across the
       // provider's own unmount (e.g., route change) is the whole point.
     };

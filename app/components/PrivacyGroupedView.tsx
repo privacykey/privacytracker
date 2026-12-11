@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { categoryLabel, severityLabel } from "../../lib/i18n-meta";
 import {
   CATEGORY_META,
@@ -129,21 +129,34 @@ export default function PrivacyGroupedView({
     return () => window.removeEventListener("hashchange", readHash);
   }, []);
 
-  const filtered = sortPrivacyTypesForDisplay(
-    data
-      .map((group) => ({
-        ...group,
-        categories: group.categories.filter(
-          (c) =>
-            !search ||
-            c.title.toLowerCase().includes(search.toLowerCase()) ||
-            c.apps.some((a) =>
-              a.name.toLowerCase().includes(search.toLowerCase())
-            )
-        ),
-      }))
-      .filter((group) => group.categories.length > 0)
-  );
+  const deferredSearch = useDeferredValue(search);
+
+  const filtered = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return sortPrivacyTypesForDisplay(
+      data
+        .map((group) => ({
+          ...group,
+          categories: group.categories
+            .map((c) => {
+              if (!q) {
+                return c;
+              }
+              if (c.title.toLowerCase().includes(q)) {
+                return c;
+              }
+              const matchingApps = c.apps.filter((a) =>
+                a.name.toLowerCase().includes(q)
+              );
+              return matchingApps.length > 0
+                ? { ...c, apps: matchingApps }
+                : null;
+            })
+            .filter((c): c is CategoryEntry => c !== null),
+        }))
+        .filter((group) => group.categories.length > 0)
+    );
+  }, [data, deferredSearch]);
 
   if (status === "loading") {
     return <PageSkeleton />;
@@ -214,6 +227,7 @@ export default function PrivacyGroupedView({
             </svg>
           </span>
           <input
+            aria-label={tMap("filter_placeholder")}
             className="search-input"
             onChange={(e) => setSearch(e.target.value)}
             placeholder={tMap("filter_placeholder")}
@@ -227,6 +241,16 @@ export default function PrivacyGroupedView({
         <div className="empty-state">
           <div className="empty-state-icon">🔍</div>
           <div className="empty-state-title">{tMap("empty_no_match")}</div>
+          {search && (
+            <button
+              className="btn btn-secondary"
+              onClick={() => setSearch("")}
+              style={{ marginTop: 14 }}
+              type="button"
+            >
+              {tMap("clear_filter")}
+            </button>
+          )}
         </div>
       ) : (
         filtered.map((group) => (
@@ -256,9 +280,11 @@ function PrivacySection({
   const cls = config?.cls ?? "severity-none";
   const label =
     severityLabel(tSev, group.identifier) ?? config?.label ?? group.title;
-  const totalApps = new Set(
-    group.categories.flatMap((c) => c.apps.map((a) => a.id))
-  ).size;
+  const totalApps = useMemo(
+    () =>
+      new Set(group.categories.flatMap((c) => c.apps.map((a) => a.id))).size,
+    [group.categories]
+  );
 
   // A card is the deep-link target when:
   //   (a) the hash specified this section's privacy type AND the category id
@@ -344,8 +370,12 @@ function CategoryCard({
   }, [isTarget]);
 
   const MAX_ICONS = 5;
+  const APPS_CHUNK = 100;
+  const [visibleAppsCap, setVisibleAppsCap] = useState(APPS_CHUNK);
   const shown = category.apps.slice(0, MAX_ICONS);
   const extra = category.apps.length - MAX_ICONS;
+  const visibleApps = expanded ? category.apps.slice(0, visibleAppsCap) : [];
+  const hiddenApps = category.apps.length - visibleApps.length;
 
   const label =
     categoryLabel(tCat, category.identifier) ?? meta?.label ?? category.title;
@@ -464,7 +494,7 @@ function CategoryCard({
 
       {expanded && (
         <div className="pmap-card-apps">
-          {category.apps.map((app) => (
+          {visibleApps.map((app) => (
             <Link
               className="pmap-app-row"
               href={`/apps/${app.id}`}
@@ -491,6 +521,18 @@ function CategoryCard({
               </span>
             </Link>
           ))}
+          {hiddenApps > 0 && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setVisibleAppsCap((c) => c + APPS_CHUNK)}
+              style={{ marginTop: 8, width: "100%" }}
+              type="button"
+            >
+              {tMap("show_more_apps", {
+                count: Math.min(hiddenApps, APPS_CHUNK),
+              })}
+            </button>
+          )}
         </div>
       )}
     </div>

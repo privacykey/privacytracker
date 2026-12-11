@@ -64,8 +64,11 @@ const db = new Database(dbPath);
 tightenDataPermissions();
 
 db.pragma("journal_mode = WAL");
+db.pragma("synchronous = NORMAL");
 db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
+db.pragma("cache_size = -64000");
+db.pragma("temp_store = MEMORY");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS apps (
@@ -1197,5 +1200,46 @@ try {
   // Never fatal — prefer booting the app over blowing up on an optional backfill.
   console.warn("[db] privacy_policy_versions backfill failed:", error);
 }
+
+// Performance indexes created after all column migrations so both fresh and
+// upgraded installs receive them identically (mirrored in core/src/db.rs).
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_policy_analyses_running
+    ON privacy_policy_analyses(run_status) WHERE run_status = 'running';
+  CREATE INDEX IF NOT EXISTS idx_privacy_snapshots_changes_time
+    ON privacy_snapshots(scraped_at DESC) WHERE changes_detected > 0;
+  CREATE INDEX IF NOT EXISTS idx_privacy_snapshots_scraped_at
+    ON privacy_snapshots(scraped_at);
+  CREATE INDEX IF NOT EXISTS idx_privacy_snapshots_wayback
+    ON privacy_snapshots(source) WHERE source = 'wayback';
+  CREATE INDEX IF NOT EXISTS idx_apps_name_id
+    ON apps(name, id);
+  CREATE INDEX IF NOT EXISTS idx_apps_last_synced
+    ON apps(lastSynced);
+  CREATE INDEX IF NOT EXISTS idx_import_items_app_id
+    ON import_items(app_id);
+  CREATE INDEX IF NOT EXISTS idx_import_items_removed_app_id
+    ON import_items(removed_app_id);
+  CREATE INDEX IF NOT EXISTS idx_import_items_import_query
+    ON import_items(import_id, query);
+  CREATE INDEX IF NOT EXISTS idx_notifications_app_id
+    ON notifications(app_id);
+  CREATE INDEX IF NOT EXISTS idx_notifications_read_created
+    ON notifications(read, created_at);
+  CREATE INDEX IF NOT EXISTS idx_privacy_data_types_category
+    ON privacy_data_types(category_id);
+  CREATE INDEX IF NOT EXISTS idx_privacy_purposes_type
+    ON privacy_purposes(type_id);
+  CREATE INDEX IF NOT EXISTS idx_policy_versions_app_last
+    ON privacy_policy_versions(app_id, last_fetched_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_policy_versions_app_first
+    ON privacy_policy_versions(app_id, first_fetched_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_annotations_deleted
+    ON annotations(deleted_at) WHERE deleted_at IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_change_review_actions_time
+    ON change_review_actions(acted_at);
+  CREATE INDEX IF NOT EXISTS idx_imports_device
+    ON imports(device_id);
+`);
 
 export default db;

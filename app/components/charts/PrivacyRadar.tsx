@@ -19,6 +19,7 @@ import { useChartColors } from "../../../lib/use-chart-colors";
 import EChart from "./EChart";
 
 const MAX_SERIES = 6;
+const MAX_VISIBLE_CHIPS = 40;
 
 interface AppOption {
   hasPolicy: boolean;
@@ -40,19 +41,26 @@ export interface PrivacyRadarStatus {
 }
 
 interface PrivacyRadarProps {
+  /** Optional pre-loaded app list (e.g. from StatsView's shared matrix) to avoid an extra unpaginated /api/apps fetch. */
+  initialApps?: Array<{ iconUrl?: string | null; id: string; name: string }>;
   onStatusChange?: (status: PrivacyRadarStatus) => void;
 }
 
 export default function PrivacyRadar({
+  initialApps,
   onStatusChange,
 }: PrivacyRadarProps = {}) {
   const tRadar = useTranslations("privacy_radar");
   const tA11y = useTranslations("chart_a11y");
   const tRating = useTranslations("policy_rating");
   const [data, setData] = useState<RadarData | null>(null);
-  const [available, setAvailable] = useState<AppOption[]>([]);
+  const [fetchedApps, setFetchedApps] = useState<AppOption[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [chipFilter, setChipFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Skip the selection-driven refetch on the initial seed from /api/stats/radar
+  // so mounting the chart doesn't fire two identical radar requests back-to-back.
+  const initialSelectedKeyRef = useRef<string | null>(null);
   // Theme-resolved CSS tokens — the per-app series colours track the
   // light / high-contrast palettes instead of pinning the dark brights.
   const colors = useChartColors();
@@ -63,6 +71,18 @@ export default function PrivacyRadar({
   useEffect(() => {
     onStatusChangeRef.current = onStatusChange;
   }, [onStatusChange]);
+
+  const available = useMemo<AppOption[]>(() => {
+    if (initialApps !== undefined) {
+      return initialApps.map((a) => ({
+        id: String(a.id),
+        name: String(a.name),
+        iconUrl: String(a.iconUrl ?? ""),
+        hasPolicy: false,
+      }));
+    }
+    return fetchedApps;
+  }, [initialApps, fetchedApps]);
 
   // Initial load: default radar (top apps with summaries).
   useEffect(() => {
@@ -76,7 +96,9 @@ export default function PrivacyRadar({
           return;
         }
         setData(d);
-        setSelected(d.apps.map((a) => a.id));
+        const ids = d.apps.map((a) => a.id);
+        initialSelectedKeyRef.current = ids.join(",");
+        setSelected(ids);
         onStatusChangeRef.current?.({
           hasAnyPolicy: d.apps.some((a) => a.hasPolicy),
           totalApps: d.apps.length,
@@ -92,10 +114,13 @@ export default function PrivacyRadar({
     };
   }, []);
 
-  // Full picker list: all apps. The radar route silently drops apps without
-  // summaries, but we still list them as disabled chips so the user knows
-  // which ones need "Regenerate policy".
+  // Full picker list: only fetch /api/apps when the parent didn't pass one
+  // AND at least one app has a policy summary to plot.
+  const hasAnyPolicy = data ? data.apps.some((a) => a.hasPolicy) : false;
   useEffect(() => {
+    if (initialApps !== undefined || !hasAnyPolicy) {
+      return;
+    }
     let live = true;
     fetch("/api/apps")
       .then((r) => (r.ok ? r.json() : null))
@@ -103,13 +128,11 @@ export default function PrivacyRadar({
         if (!(live && Array.isArray(apps))) {
           return;
         }
-        setAvailable(
+        setFetchedApps(
           apps.map((a) => ({
             id: String(a.id),
             name: String(a.name),
             iconUrl: String(a.iconUrl ?? ""),
-            // /api/apps doesn't hydrate the policy status — we infer: if the
-            // initial radar response included this ID, it has a summary.
             hasPolicy: false,
           }))
         );
@@ -120,15 +143,19 @@ export default function PrivacyRadar({
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialApps !== undefined, hasAnyPolicy]);
 
   // When selection changes, refetch with explicit IDs.
   useEffect(() => {
     if (!selected.length) {
       return;
     }
-    let live = true;
     const qs = selected.join(",");
+    if (initialSelectedKeyRef.current === qs) {
+      initialSelectedKeyRef.current = null;
+      return;
+    }
+    let live = true;
     fetch(`/api/stats/radar?apps=${encodeURIComponent(qs)}`)
       .then((r) =>
         r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))
@@ -147,6 +174,28 @@ export default function PrivacyRadar({
       live = false;
     };
   }, [selected]);
+
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const visibleChips = useMemo(() => {
+    const q = chipFilter.trim().toLowerCase();
+    const filtered = q
+      ? available.filter((a) => a.name.toLowerCase().includes(q))
+      : available;
+    if (filtered.length <= MAX_VISIBLE_CHIPS) {
+      return filtered;
+    }
+    // Always keep currently-selected apps visible at the front of the list.
+    const pinned: AppOption[] = [];
+    const rest: AppOption[] = [];
+    for (const app of filtered) {
+      if (selectedSet.has(app.id)) {
+        pinned.push(app);
+      } else if (pinned.length + rest.length < MAX_VISIBLE_CHIPS) {
+        rest.push(app);
+      }
+    }
+    return [...pinned, ...rest].slice(0, MAX_VISIBLE_CHIPS);
+  }, [available, chipFilter, selectedSet]);
 
   const option = useMemo(() => {
     if (!data) {
@@ -284,46 +333,75 @@ export default function PrivacyRadar({
         />
       )}
 
-      {/* App chip row — click to toggle. Capped at MAX_SERIES active. */}
+      {/* App chip row — click to toggle. Capped at MAX_SERIES active and
+          windowed to MAX_VISIBLE_CHIPS so large fleets don't mount thousands
+          of buttons. */}
       {available.length > 0 && (
-        <div
-          style={{ marginTop: 12, display: "flex", gap: 6, flexWrap: "wrap" }}
-        >
-          {available.map((app) => {
-            const active = selected.includes(app.id);
-            const disabled = !active && selected.length >= MAX_SERIES;
-            return (
-              <button
-                className="radar-chip"
-                data-active={active}
-                disabled={disabled}
-                key={app.id}
-                onClick={() =>
-                  setSelected((s) =>
-                    s.includes(app.id)
-                      ? s.filter((x) => x !== app.id)
-                      : [...s, app.id]
-                  )
-                }
-                style={{
-                  border: "1px solid",
-                  borderColor: active ? "var(--blue)" : "var(--border)",
-                  background: active
-                    ? "rgba(10,132,255,0.14)"
-                    : "var(--surface)",
-                  color: active ? "var(--text)" : "var(--text-2)",
-                  padding: "4px 10px",
-                  borderRadius: 999,
-                  fontSize: 12,
-                  cursor: disabled ? "not-allowed" : "pointer",
-                  opacity: disabled ? 0.45 : 1,
-                }}
-                type="button"
-              >
-                {app.name}
-              </button>
-            );
-          })}
+        <div style={{ marginTop: 12 }}>
+          {available.length > MAX_VISIBLE_CHIPS && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginBottom: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <input
+                aria-label={tRadar("filter_apps_aria")}
+                className="search-input"
+                onChange={(e) => setChipFilter(e.target.value)}
+                placeholder={tRadar("filter_apps_placeholder")}
+                style={{ maxWidth: 260, padding: "4px 10px", fontSize: 12 }}
+                type="search"
+                value={chipFilter}
+              />
+              <span style={{ fontSize: 11, color: "var(--text-3)" }}>
+                {tRadar("showing_apps_hint", {
+                  shown: visibleChips.length,
+                  total: available.length,
+                })}
+              </span>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {visibleChips.map((app) => {
+              const active = selectedSet.has(app.id);
+              const disabled = !active && selected.length >= MAX_SERIES;
+              return (
+                <button
+                  className="radar-chip"
+                  data-active={active}
+                  disabled={disabled}
+                  key={app.id}
+                  onClick={() =>
+                    setSelected((s) =>
+                      s.includes(app.id)
+                        ? s.filter((x) => x !== app.id)
+                        : [...s, app.id]
+                    )
+                  }
+                  style={{
+                    border: "1px solid",
+                    borderColor: active ? "var(--blue)" : "var(--border)",
+                    background: active
+                      ? "rgba(10,132,255,0.14)"
+                      : "var(--surface)",
+                    color: active ? "var(--text)" : "var(--text-2)",
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    fontSize: 12,
+                    cursor: disabled ? "not-allowed" : "pointer",
+                    opacity: disabled ? 0.45 : 1,
+                  }}
+                  type="button"
+                >
+                  {app.name}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 

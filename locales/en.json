@@ -103,7 +103,11 @@
       "notes_placeholder_no_verdict": "Pick a decision above to start writing notes…",
       "imported_says": "{name} suggests",
       "imported_says_anon_name": "A friend",
-      "continue_button": "Continue to compare ({count, plural, one {# app} other {# apps}})"
+      "continue_button": "Continue to compare ({count, plural, one {# app} other {# apps}})",
+      "filter_placeholder": "Filter apps to review…",
+      "filter_aria": "Filter reviewable apps",
+      "show_more_rows": "Show {count, plural, one {# more app} other {# more apps}}",
+      "showing_rows_count": "Showing {shown} of {total} apps"
     },
     "compare": {
       "heading": "Find safer alternatives",
@@ -1998,6 +2002,9 @@
       "filter_hide_no_categories_title": "Hide apps with no privacy categories collected",
       "prev_page_aria": "Previous page of apps",
       "next_page_aria": "Next page of apps",
+      "prev_page_label": "‹ Prev",
+      "next_page_label": "Next ›",
+      "page_range": "Apps {start}–{end} · page {page} of {totalPages}",
       "swatch_not_linked": "Not linked to you",
       "swatch_linked": "Linked to you",
       "swatch_track": "Used to track you",
@@ -2149,7 +2156,9 @@
     "preview_hint_tap": "Tap to view",
     "preview_show_all_aria": "Show all {count, plural, one {# app} other {# apps}} in {label}",
     "card_app_count": "{count, plural, one {# app} other {# apps}}",
-    "sensitive_chip": "sensitive"
+    "sensitive_chip": "sensitive",
+    "show_more_apps": "Show {count, plural, one {# more app} other {# more apps}}",
+    "clear_filter": "Clear filter"
   },
   "shortlist": {
     "page_title": "Shortlist",
@@ -3777,7 +3786,10 @@
     "empty_title": "No policy summaries yet",
     "empty_body": "Enable an AI provider in Settings and regenerate a policy to populate this view.",
     "missing_summary_one": "{count} selected app has no policy summary yet — regenerate from the app detail page to include it.",
-    "missing_summary_other": "{count} selected apps have no policy summary yet — regenerate from the app detail page to include them."
+    "missing_summary_other": "{count} selected apps have no policy summary yet — regenerate from the app detail page to include them.",
+    "filter_apps_placeholder": "Filter apps to compare…",
+    "filter_apps_aria": "Filter apps for radar chart",
+    "showing_apps_hint": "Showing {shown} of {total} apps — type to filter"
   },
   "app_change_timeline": {
     "title": "Change timeline",

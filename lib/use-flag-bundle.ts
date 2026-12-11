@@ -108,11 +108,35 @@ export function useFlagBundleStatus(): { failedToLoad: boolean } {
  * for the default audience. Anything consuming a non-boolean flag must
  * use this instead.
  */
+function readFreshCache(): Map<string, FlagValue> | null {
+  if (
+    typeof window !== "undefined" &&
+    cache &&
+    Date.now() - cacheAt < CACHE_TTL_MS
+  ) {
+    return cache;
+  }
+  return null;
+}
+
 export function useFlagValues<K extends string>(
   keys: readonly K[]
 ): Record<K, FlagValue> | null {
-  const [values, setValues] = useState<Record<K, FlagValue> | null>(null);
   const cacheKey = keys.join(",");
+  const [values, setValues] = useState<Record<K, FlagValue> | null>(() => {
+    const fresh = readFreshCache();
+    if (!fresh) {
+      return null;
+    }
+    const out = {} as Record<K, FlagValue>;
+    for (const key of keys) {
+      const value = fresh.get(key);
+      if (value !== undefined) {
+        out[key] = value;
+      }
+    }
+    return out;
+  });
 
   useEffect(() => {
     let live = true;
@@ -155,10 +179,18 @@ export function useFlagValues<K extends string>(
 export function useFlagBundle<K extends string>(
   keys: readonly K[]
 ): Record<K, boolean> | null {
-  const [values, setValues] = useState<Record<K, boolean> | null>(null);
-  // Keys are authored as literal arrays at call sites; join them so a
-  // fresh array identity per render doesn't re-trigger the effect.
   const cacheKey = keys.join(",");
+  const [values, setValues] = useState<Record<K, boolean> | null>(() => {
+    const fresh = readFreshCache();
+    if (!fresh) {
+      return null;
+    }
+    const out = {} as Record<K, boolean>;
+    for (const key of keys) {
+      out[key] = fresh.get(key) === "on";
+    }
+    return out;
+  });
 
   useEffect(() => {
     let live = true;
@@ -242,9 +274,19 @@ export function useFlagValuesWithDefaults<K extends FlagKey>(
   keys: readonly K[]
 ): Record<K, FlagValue> {
   const cacheKey = keys.join(",");
-  const [values, setValues] = useState<Record<K, FlagValue>>(() =>
-    hardDefaultsFor(keys)
-  );
+  const [values, setValues] = useState<Record<K, FlagValue>>(() => {
+    const out = hardDefaultsFor(keys);
+    const fresh = readFreshCache();
+    if (fresh) {
+      for (const key of keys) {
+        const value = fresh.get(key);
+        if (value !== undefined) {
+          out[key] = value;
+        }
+      }
+    }
+    return out;
+  });
 
   useEffect(() => {
     let live = true;

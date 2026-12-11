@@ -82,36 +82,39 @@ export function getStats(scope?: DeviceScope): StatsData {
   const snapScope = byId("ps.app_id");
   const notifScope = byId("n.app_id");
 
-  const totalApps =
-    q<any>(`SELECT COUNT(*) as c FROM apps${where(onApps)}`, ...p(onApps))?.c ??
-    0;
+  const appAgg = q<{
+    total: number;
+    changed: number;
+    stale: number;
+    withA11y: number;
+    evaluated: number;
+  }>(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN changeCount > 0 THEN 1 ELSE 0 END), 0) AS changed,
+            COALESCE(SUM(CASE WHEN lastSynced < ? THEN 1 ELSE 0 END), 0) AS stale,
+            COALESCE(SUM(CASE WHEN hasAccessibilityLabels = 1 THEN 1 ELSE 0 END), 0) AS withA11y,
+            COALESCE(SUM(CASE WHEN hasAccessibilityLabels IS NOT NULL THEN 1 ELSE 0 END), 0) AS evaluated
+       FROM apps${where(onApps)}`,
+    STALE_THRESHOLD,
+    ...p(onApps)
+  );
+  const totalApps = appAgg?.total ?? 0;
+  const appsWithChanges = appAgg?.changed ?? 0;
+  const staleApps = appAgg?.stale ?? 0;
+  const appsWithAccessibilityLabels = appAgg?.withA11y ?? 0;
+  const appsEvaluatedForAccessibility = appAgg?.evaluated ?? 0;
+
   // Categories hang off privacy_types, so the scope has to reach the app
   // through the type row — hence the pt2 join rather than a direct filter.
-  const totalCategories =
-    q<any>(
-      `SELECT COUNT(*) as c FROM privacy_categories pc
-         JOIN privacy_types pt2 ON pt2.id = pc.type_id
-        WHERE pc.type_id IS NOT NULL${and(catScope)}`,
-      ...p(catScope)
-    )?.c ?? 0;
-  const totalUniqueCategories =
-    q<any>(
-      `SELECT COUNT(DISTINCT pc.identifier) as c FROM privacy_categories pc
-         JOIN privacy_types pt2 ON pt2.id = pc.type_id
-        WHERE pc.type_id IS NOT NULL${and(catScope)}`,
-      ...p(catScope)
-    )?.c ?? 0;
-  const appsWithChanges =
-    q<any>(
-      `SELECT COUNT(*) as c FROM apps WHERE changeCount > 0${and(onApps)}`,
-      ...p(onApps)
-    )?.c ?? 0;
-  const staleApps =
-    q<any>(
-      `SELECT COUNT(*) as c FROM apps WHERE lastSynced < ?${and(onApps)}`,
-      STALE_THRESHOLD,
-      ...p(onApps)
-    )?.c ?? 0;
+  const catAgg = q<{ total: number; uniq: number }>(
+    `SELECT COUNT(*) AS total, COUNT(DISTINCT pc.identifier) AS uniq
+       FROM privacy_categories pc
+       JOIN privacy_types pt2 ON pt2.id = pc.type_id
+      WHERE pc.type_id IS NOT NULL${and(catScope)}`,
+    ...p(catScope)
+  );
+  const totalCategories = catAgg?.total ?? 0;
+  const totalUniqueCategories = catAgg?.uniq ?? 0;
   const totalSyncs =
     q<any>(
       `SELECT COUNT(*) as c FROM privacy_snapshots ps${where(snapScope)}`,
@@ -175,23 +178,6 @@ export function getStats(scope?: DeviceScope): StatsData {
   const appsNotMatchingProfile = profileActive
     ? getMismatchCountsByApp(scope).size
     : 0;
-
-  // Accessibility roll-up. The denominator is "apps we could actually evaluate"
-  // — i.e. apps whose last scrape produced a verdict on the accessibility
-  // shelf — so apps that predate the scraper (NULL column) don't drag the
-  // headline figure down. Guaranteeing every canonical feature appears in the
-  // bar chart (even with count 0) keeps the visual honest when no tracked app
-  // claims a given feature.
-  const appsWithAccessibilityLabels =
-    q<any>(
-      `SELECT COUNT(*) as c FROM apps WHERE hasAccessibilityLabels = 1${and(onApps)}`,
-      ...p(onApps)
-    )?.c ?? 0;
-  const appsEvaluatedForAccessibility =
-    q<any>(
-      `SELECT COUNT(*) as c FROM apps WHERE hasAccessibilityLabels IS NOT NULL${and(onApps)}`,
-      ...p(onApps)
-    )?.c ?? 0;
 
   const coverageRows = getAccessibilityCoverageByFeature(scope);
   const coverageByIdentifier = new Map(

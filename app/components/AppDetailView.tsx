@@ -31,10 +31,18 @@ import type { PrivacyProfile } from "../../lib/privacy-profile";
 import { isSafeExternalHref } from "../../lib/safe-href";
 import { requestSingleScrape } from "../../lib/scrape-client";
 import { TOAST_HOLD_MS } from "../../lib/toast-timing";
-import type { AppVerdict } from "../../lib/verdict-types";
 import AppDevicesPanel from "./AppDevicesPanel";
-import ChangelogTimeline from "./ChangelogTimeline";
-import CompareAppsView from "./CompareAppsView";
+
+// Inactive-tab surfaces loaded lazily so initial App Detail visits don't
+// download CompareAppsView (~4.1k LOC) or ChangelogTimeline (~2.1k LOC)
+// until the user switches to those tabs.
+const ChangelogTimeline = dynamic(() => import("./ChangelogTimeline"), {
+  ssr: false,
+});
+const CompareAppsView = dynamic(() => import("./CompareAppsView"), {
+  ssr: false,
+});
+
 import AccessibilityPanel from "./detail/AccessibilityPanel";
 import AppHistoryImportCard from "./detail/AppHistoryImportCard";
 import ChangeReviewPanel from "./detail/ChangeReviewPanel";
@@ -499,32 +507,15 @@ export default function AppDetailView({
     });
     return () => cancelAnimationFrame(frame);
   }, [tab, hashPulseTarget]);
-  // Initial verdicts payload for the picker. We fetch once here so the
-  // server-rendered hero doesn't need to await the verdicts query; the
-  // picker also re-fetches on mount to catch any imports that landed
-  // between server render and client mount.
-  const [verdictsInitial, setVerdictsInitial] = useState<
-    AppVerdict[] | undefined
-  >(undefined);
-  useEffect(() => {
-    let live = true;
-    fetch(`/api/verdicts?appId=${encodeURIComponent(String(app.id))}`)
-      .then((r) =>
-        r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))
-      )
-      .then(({ verdicts }: { verdicts: AppVerdict[] }) => {
-        if (!live) {
-          return;
-        }
-        setVerdictsInitial(verdicts);
-      })
-      .catch(() => {
-        // Silent — the picker re-fetches on mount.
-      });
-    return () => {
-      live = false;
-    };
-  }, [app.id]);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    },
+    []
+  );
   const taskCenter = useTaskCenter();
   // Re-read the page's data so a freshly-recorded review action / sync /
   // policy run shows up in the Change History tab without a full reload.
@@ -759,7 +750,10 @@ export default function AppDetailView({
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), TOAST_HOLD_MS);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => setToast(""), TOAST_HOLD_MS);
   };
 
   // Settings → Appearance → Date format. The local `formatDate` here
@@ -1342,11 +1336,7 @@ export default function AppDetailView({
         choice, so a recipient can see "Mum says remove: …" before
         making their own call.
       */}
-      <VerdictPicker
-        appId={String(app.id)}
-        appName={app.name}
-        initialVerdicts={verdictsInitial}
-      />
+      <VerdictPicker appId={String(app.id)} appName={app.name} />
 
       {/* Change review panel sits 2/3 wide; the "Installed on" side
        *  panel (1/3) renders to the right when the app is linked to one

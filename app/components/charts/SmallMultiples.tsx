@@ -42,7 +42,7 @@ import { useTranslations } from "next-intl";
  *     cell's severity is visually hidden text rather than an aria-label:
  *     a plain div cannot be named, and axe flags aria-label on one.
  */
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { CATEGORY_META } from "../../../lib/privacy-meta";
 import {
   type PrivacyProfile,
@@ -93,29 +93,153 @@ interface HoverState {
   sev: string | null;
 }
 
+const PAGE_SIZE = 50;
+
+interface SmallMultiplesRowProps {
+  app: MatrixData["apps"][number];
+  categories: MatrixData["categories"];
+  gridTemplate: string;
+  isHoverRow: boolean;
+  onHover: (state: HoverState) => void;
+  prefOverlay: boolean;
+  profile: PrivacyProfile | null;
+  row: Record<string, string>;
+  tCharts: ReturnType<typeof useTranslations<"stats.charts">>;
+}
+
+const SmallMultiplesRow = memo(function SmallMultiplesRow({
+  app,
+  categories,
+  gridTemplate,
+  isHoverRow,
+  onHover,
+  prefOverlay,
+  profile,
+  row,
+  tCharts,
+}: SmallMultiplesRowProps) {
+  return (
+    // biome-ignore lint/a11y/useFocusableInteractive: static table row, see the note above the header row
+    <div
+      role="row"
+      style={{
+        display: "grid",
+        gridTemplateColumns: gridTemplate,
+        gap: 2,
+        alignItems: "center",
+        padding: "3px 0",
+      }}
+    >
+      {/* biome-ignore lint/a11y/useFocusableInteractive: static table header, see the note above the header row */}
+      <div className="sm-app-cell" role="rowheader">
+        <Link
+          className={`sm-app-link ${isHoverRow ? "sm-app-link--hover" : ""}`}
+          href={`/apps/${app.id}`}
+          onMouseEnter={() =>
+            onHover({
+              app: app.name,
+              catId: "",
+              catLabel: "",
+              sev: null,
+            })
+          }
+          title={tCharts("matrix_open_app_title", {
+            name: app.name,
+          })}
+        >
+          <span className="sm-app-link-name">{app.name}</span>
+          <span className="sm-app-link-count">{app.categoryCount}</span>
+        </Link>
+      </div>
+      {categories.map((cat) => {
+        const sev = row[cat.identifier];
+        const bg = sev ? SEV_COLOR[sev] : EMPTY;
+        const pref = profile?.[cat.identifier];
+        const observedTier = sev
+          ? TYPE_IDENTIFIER_TO_TIER[sev as keyof typeof TYPE_IDENTIFIER_TO_TIER]
+          : undefined;
+        const isMismatch = !!(
+          prefOverlay &&
+          pref &&
+          observedTier &&
+          TIER_RANK[observedTier] > TIER_RANK[pref]
+        );
+        return (
+          <div
+            className="sm-cell"
+            data-sev={sev || undefined}
+            key={cat.identifier}
+            onMouseEnter={() =>
+              onHover({
+                app: app.name,
+                catId: cat.identifier,
+                catLabel: cat.label,
+                sev: sev ?? null,
+              })
+            }
+            role="cell"
+            style={{
+              aspectRatio: "1",
+              borderRadius: 3,
+              backgroundColor: bg,
+              border: sev
+                ? "none"
+                : "1px solid color-mix(in srgb, var(--text, #f0f0f5) 3%, transparent)",
+              boxShadow: isMismatch ? "inset 0 0 0 2px #fff" : "none",
+              cursor: "default",
+            }}
+            title={
+              sev
+                ? `${app.name} — ${cat.label}: ${tCharts(SEV_LABEL_KEY[sev])}`
+                : `${app.name} — ${cat.label}: ${tCharts("tooltip_not_collected")}`
+            }
+          >
+            <span className="sr-only">
+              {sev
+                ? tCharts(SEV_LABEL_KEY[sev])
+                : tCharts("tooltip_not_collected")}
+              {isMismatch && `, ${tCharts("matrix_exceeds_pref")}`}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 export default function SmallMultiples({
   labelledBy,
+  initialData,
+  initialProfile,
 }: {
   /** id of the heading that names the matrix table. */
   labelledBy?: string;
+  /** Shared matrix payload from StatsView to avoid duplicate /api/stats/matrix fetches. */
+  initialData?: MatrixData | null;
+  /** Shared privacy profile from StatsView to avoid duplicate /api/privacy-profile fetches. */
+  initialProfile?: PrivacyProfile | null;
 } = {}) {
   const tCharts = useTranslations("stats.charts");
   const tTier = useTranslations("privacy_profile_tier_short");
-  const [data, setData] = useState<MatrixData | null>(null);
+  const [fetchedData, setFetchedData] = useState<MatrixData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<HoverState | null>(null);
-  const [profile, setProfile] = useState<PrivacyProfile | null>(null);
-  // "Show Privacy Profile on rows" toggle — gates the preference bar under
-  // each icon, the mismatch ring on cells, and the preference line in the
-  // hover panel. Default on so users with a profile immediately see the
-  // overlay; they can toggle it off for a clean severity-only view.
+  const [fetchedProfile, setFetchedProfile] = useState<PrivacyProfile | null>(
+    null
+  );
   const [showPref, setShowPref] = useState(true);
-  // "Hide apps with no categories" filter — matches the equivalent toggle
-  // on the heatmap view so the two compare-pages behave the same. Default
-  // on because apps Apple hasn't mapped labels for are pure visual noise.
   const [hideEmpty, setHideEmpty] = useState(true);
+  const [page, setPage] = useState(0);
+
+  const data = initialData === undefined ? fetchedData : initialData;
+  const profile =
+    initialProfile === undefined ? fetchedProfile : initialProfile;
+  const handleHover = useCallback((next: HoverState) => setHover(next), []);
 
   useEffect(() => {
+    if (initialData !== undefined) {
+      return;
+    }
     let live = true;
     fetch("/api/stats/matrix")
       .then((r) =>
@@ -123,7 +247,7 @@ export default function SmallMultiples({
       )
       .then((d) => {
         if (live) {
-          setData(d);
+          setFetchedData(d);
         }
       })
       .catch((e) => {
@@ -134,17 +258,18 @@ export default function SmallMultiples({
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialData !== undefined]);
 
-  // Profile is optional — component remains fully usable without one. We
-  // swallow errors so a 404 or offline state just hides the preference row.
   useEffect(() => {
+    if (initialProfile !== undefined) {
+      return;
+    }
     let live = true;
     fetch("/api/privacy-profile")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (live) {
-          setProfile(d?.profile ?? null);
+          setFetchedProfile(d?.profile ?? null);
         }
       })
       .catch(() => {
@@ -153,7 +278,11 @@ export default function SmallMultiples({
     return () => {
       live = false;
     };
-  }, []);
+  }, [initialProfile !== undefined]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [hideEmpty]);
 
   const profileActive =
     !!profile && Object.values(profile).some((v) => typeof v === "string");
@@ -205,6 +334,10 @@ export default function SmallMultiples({
 
   const hiddenCount = data.apps.length - sorted.length;
   const cols = data.categories.length;
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const effectivePage = Math.min(page, totalPages - 1);
+  const pageStart = effectivePage * PAGE_SIZE;
+  const pageApps = sorted.slice(pageStart, pageStart + PAGE_SIZE);
   // Use a CSS grid: first column for the app name, then one column per category.
   const gridTemplate = `minmax(140px, 1fr) repeat(${cols}, minmax(14px, 28px))`;
 
@@ -345,136 +478,54 @@ export default function SmallMultiples({
               role="rowgroup"
               style={{ display: "grid", gap: 3 }}
             >
-              {sorted.map((app) => {
-                const row = data.cells[app.id] ?? {};
-                const isHoverRow = hover?.app === app.name;
-                return (
-                  // biome-ignore lint/a11y/useFocusableInteractive: static table row, see the note above the header row
-                  <div
-                    key={app.id}
-                    role="row"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: gridTemplate,
-                      gap: 2,
-                      alignItems: "center",
-                      padding: "3px 0",
-                    }}
-                  >
-                    {/* App label is a link to /apps/[id] so the strip doubles as
-                    a nav jump — users were hovering the name expecting a
-                    click target. Highlighted when any cell in this row is
-                    under the cursor (crosshair-left). The wrapper carries
-                    the rowheader role, since a role on the link itself
-                    would replace its link semantics. The link inside is
-                    the row's focus stop. */}
-                    {/* biome-ignore lint/a11y/useFocusableInteractive: static table header, see the note above the header row */}
-                    <div className="sm-app-cell" role="rowheader">
-                      <Link
-                        className={`sm-app-link ${isHoverRow ? "sm-app-link--hover" : ""}`}
-                        href={`/apps/${app.id}`}
-                        onMouseEnter={() =>
-                          setHover({
-                            app: app.name,
-                            catId: "",
-                            catLabel: "",
-                            sev: null,
-                          })
-                        }
-                        title={tCharts("matrix_open_app_title", {
-                          name: app.name,
-                        })}
-                      >
-                        <span className="sm-app-link-name">{app.name}</span>
-                        <span className="sm-app-link-count">
-                          {app.categoryCount}
-                        </span>
-                      </Link>
-                    </div>
-                    {data.categories.map((cat) => {
-                      const sev = row[cat.identifier];
-                      const bg = sev ? SEV_COLOR[sev] : EMPTY;
-                      // Mismatch border — cell severity exceeds the user's
-                      // stated preference for this category. Uses inset
-                      // box-shadow instead of `border` so enabling the overlay
-                      // doesn't change the cell's layout size.
-                      const pref = profile?.[cat.identifier];
-                      const observedTier = sev
-                        ? TYPE_IDENTIFIER_TO_TIER[
-                            sev as keyof typeof TYPE_IDENTIFIER_TO_TIER
-                          ]
-                        : undefined;
-                      const isMismatch = !!(
-                        prefOverlay &&
-                        pref &&
-                        observedTier &&
-                        TIER_RANK[observedTier] > TIER_RANK[pref]
-                      );
-                      return (
-                        <div
-                          className="sm-cell"
-                          // `data-sev` exposes the severity tier to the
-                          // shape-mode CSS so colour-blind users get a
-                          // per-tier gradient overlay (diagonal stripes /
-                          // dots / cross-hatch) on top of the existing
-                          // red / orange / cream fill. Omitted on empty
-                          // cells so the no-data styling stays untouched.
-                          data-sev={sev || undefined}
-                          key={cat.identifier}
-                          onMouseEnter={() =>
-                            setHover({
-                              app: app.name,
-                              catId: cat.identifier,
-                              catLabel: cat.label,
-                              sev: sev ?? null,
-                            })
-                          }
-                          role="cell"
-                          style={{
-                            aspectRatio: "1",
-                            borderRadius: 3,
-                            // `backgroundColor` (not the `background`
-                            // shorthand) so the shape-mode CSS rule can
-                            // layer `background-image: <gradient>` on top
-                            // without the inline declaration nuking it.
-                            backgroundColor: bg,
-                            // Hairline on empty cells derived from the text
-                            // token (3% tint) so it stays a faint outline in
-                            // light mode too — matches the old white 3% in
-                            // dark mode exactly.
-                            border: sev
-                              ? "none"
-                              : "1px solid color-mix(in srgb, var(--text, #f0f0f5) 3%, transparent)",
-                            boxShadow: isMismatch
-                              ? "inset 0 0 0 2px #fff"
-                              : "none",
-                            cursor: "default",
-                          }}
-                          title={
-                            sev
-                              ? `${app.name} — ${cat.label}: ${tCharts(SEV_LABEL_KEY[sev])}`
-                              : `${app.name} — ${cat.label}: ${tCharts("tooltip_not_collected")}`
-                          }
-                        >
-                          {/* The colour says the severity to sighted users;
-                            this says it to everyone else. The row and
-                            column headers supply the app and category. */}
-                          <span className="sr-only">
-                            {sev
-                              ? tCharts(SEV_LABEL_KEY[sev])
-                              : tCharts("tooltip_not_collected")}
-                            {isMismatch &&
-                              `, ${tCharts("matrix_exceeds_pref")}`}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+              {pageApps.map((app) => (
+                <SmallMultiplesRow
+                  app={app}
+                  categories={data.categories}
+                  gridTemplate={gridTemplate}
+                  isHoverRow={hover?.app === app.name}
+                  key={app.id}
+                  onHover={handleHover}
+                  prefOverlay={prefOverlay}
+                  profile={profile}
+                  row={data.cells[app.id] ?? {}}
+                  tCharts={tCharts}
+                />
+              ))}
             </div>
           )}
         </div>
+
+        {totalPages > 1 && (
+          <div className="heatmap-pager" style={{ marginTop: 12 }}>
+            <button
+              aria-label={tCharts("prev_page_aria")}
+              className="btn btn-secondary btn-sm"
+              disabled={effectivePage === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              type="button"
+            >
+              {tCharts("prev_page_label")}
+            </button>
+            <div className="heatmap-pager-label">
+              {tCharts("page_range", {
+                start: pageStart + 1,
+                end: pageStart + pageApps.length,
+                page: effectivePage + 1,
+                totalPages,
+              })}
+            </div>
+            <button
+              aria-label={tCharts("next_page_aria")}
+              className="btn btn-secondary btn-sm"
+              disabled={effectivePage >= totalPages - 1}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              type="button"
+            >
+              {tCharts("next_page_label")}
+            </button>
+          </div>
+        )}
 
         {sorted.length === 0 && (
           <div className="empty-state" style={{ padding: 24 }}>

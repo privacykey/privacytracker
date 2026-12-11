@@ -162,10 +162,17 @@ export default function NotificationBell({
   const tKinds = useTranslations("notifications.kinds");
 
   const fetchNotifs = useCallback(async () => {
-    const res = await fetch("/api/notifications");
-    const d = await res.json();
-    setUnread(d.unreadCount ?? 0);
-    setNotifs(d.notifications ?? []);
+    try {
+      const res = await fetch("/api/notifications");
+      if (!res.ok) {
+        return;
+      }
+      const d = await res.json();
+      setUnread(d.unreadCount ?? 0);
+      setNotifs(d.notifications ?? []);
+    } catch (error) {
+      console.warn("[NotificationBell] fetchNotifs failed:", error);
+    }
   }, []);
 
   // Load the user's per-type prefs on mount. We don't poll this — the settings
@@ -197,16 +204,29 @@ export default function NotificationBell({
     };
   }, []);
 
-  // Poll every 30s — gated by `flag.notifications.bell.polling`. When off,
-  // the initial fetch still runs (the bell shouldn't be empty on load) but
-  // subsequent updates require a manual refresh / page navigation.
+  // Poll every 30s — gated by `flag.notifications.bell.polling` and paused
+  // while the tab is hidden. When polling is off, the initial fetch still
+  // runs so the bell isn't empty on load.
   useEffect(() => {
-    fetchNotifs();
+    void fetchNotifs();
     if (!pollingEnabled) {
       return;
     }
-    const id = setInterval(fetchNotifs, 30_000);
-    return () => clearInterval(id);
+    const id = setInterval(() => {
+      if (!document.hidden) {
+        void fetchNotifs();
+      }
+    }, 30_000);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void fetchNotifs();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [fetchNotifs, pollingEnabled]);
 
   // Imperative refresh handle — anyone in the layout can dispatch

@@ -4,7 +4,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type AgeBandKey, compareRatingToBand } from "../../lib/age-rating";
 import { bareVersion } from "../../lib/app-version";
 import {
@@ -480,23 +487,35 @@ export default function AppGrid({
     }));
   }, []);
 
+  const hydrateAbortRef = useRef<AbortController | null>(null);
+
   const loadRemaining = useCallback(
     async (startOffset: number) => {
+      hydrateAbortRef.current?.abort();
+      const controller = new AbortController();
+      hydrateAbortRef.current = controller;
       setHydrating(true);
       setLoadFailed(false);
       let offset = startOffset;
       try {
         for (;;) {
+          if (controller.signal.aborted) {
+            return;
+          }
           const res = await fetch(
             withScopeParam(
               `/api/apps?limit=${FETCH_PAGE_SIZE}&offset=${offset}&meta=grid`,
               scopeParamRef.current
-            )
+            ),
+            { signal: controller.signal }
           );
           if (!res.ok) {
             throw new Error(`HTTP ${res.status}`);
           }
           const page = (await res.json()) as AppsPageEnvelope;
+          if (controller.signal.aborted) {
+            return;
+          }
           setApps((prev) => {
             const seen = new Set(prev.map((a) => a.id));
             return [...prev, ...page.apps.filter((a) => !seen.has(a.id))];
@@ -509,10 +528,15 @@ export default function AppGrid({
           }
         }
       } catch (err) {
+        if (controller.signal.aborted) {
+          return;
+        }
         console.error("[apps] background page load failed:", err);
         setLoadFailed(true);
       } finally {
-        setHydrating(false);
+        if (!controller.signal.aborted) {
+          setHydrating(false);
+        }
       }
     },
     [mergeMeta]
@@ -521,13 +545,15 @@ export default function AppGrid({
   const hydrateStartedRef = useRef(false);
   useEffect(() => {
     // Mount-only by design; the ref guards StrictMode's double-invoke.
-    if (hydrateStartedRef.current) {
-      return;
+    if (!hydrateStartedRef.current) {
+      hydrateStartedRef.current = true;
+      if ((initialTotal ?? initialApps.length) > initialApps.length) {
+        void loadRemaining(initialApps.length);
+      }
     }
-    hydrateStartedRef.current = true;
-    if ((initialTotal ?? initialApps.length) > initialApps.length) {
-      void loadRemaining(initialApps.length);
-    }
+    return () => {
+      hydrateAbortRef.current?.abort();
+    };
   }, []);
 
   // Side-band maps: server-rendered first-page props overlaid with
@@ -643,7 +669,17 @@ export default function AppGrid({
     return "risk";
   }, [searchParams]);
   const [filter, setFilter] = useState("");
+  const deferredFilter = useDeferredValue(filter);
   const [toast, setToast] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    },
+    []
+  );
 
   // ── Multi-select for side-by-side compare ────────────────────────────
   //
@@ -685,6 +721,10 @@ export default function AppGrid({
     }
   }, [searchParams, f.reviewQueueEnabled, fleetIncomplete, apps.length]);
   const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
+  const bulkSelectedSet = useMemo(
+    () => new Set(bulkSelectedIds),
+    [bulkSelectedIds]
+  );
   // Snapshot of verdicts at the moment Select mode was entered — drives
   // the per-app rollback set surfaced by the BulkSelectBar's Undo toast.
   const [bulkPrevVerdicts, setBulkPrevVerdicts] = useState<
@@ -866,7 +906,7 @@ export default function AppGrid({
   // 3 of those 12 broke the profile, which the user rightly flagged as
   // confusing.
   const prefilteredApps = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = deferredFilter.trim().toLowerCase();
     return apps.filter((a) => {
       if (q) {
         const matches =
@@ -884,7 +924,7 @@ export default function AppGrid({
       }
       return true;
     });
-  }, [apps, filter, mismatchOnly, badges, scope, deviceLinks]);
+  }, [apps, deferredFilter, mismatchOnly, badges, scope, deviceLinks]);
 
   // What the active scope is, for the status chip. The per-device app
   // counts that used to label the dropdown options now come from the
@@ -958,7 +998,10 @@ export default function AppGrid({
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), TOAST_HOLD_MS);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => setToast(""), TOAST_HOLD_MS);
   };
 
   const refreshApps = useCallback(async () => {
@@ -1180,33 +1223,33 @@ export default function AppGrid({
    * disagree with what is on screen. What stays here is the part
    * `prefilteredApps` doesn't do: risk, accessibility, age, and sort.
    */
-  const sorted = [...prefilteredApps]
-    .filter((a) => (riskFilter ? computeRiskLevel(a) === riskFilter : true))
-    .filter((a) => {
-      // Accessibility filter is only meaningful for apps we've actually
-      // evaluated — `null` rows predate the scraper and shouldn't silently
-      // count as "missing" (or as "has"). Exclude them from either bucket.
-      if (!accessibilityFilter) {
-        return true;
-      }
-      if (a.hasAccessibilityLabels == null) {
+  const sorted = useMemo(() => {
+    const out = prefilteredApps.filter((a) => {
+      if (riskFilter && computeRiskLevel(a) !== riskFilter) {
         return false;
       }
-      return accessibilityFilter === "has"
-        ? a.hasAccessibilityLabels === 1
-        : a.hasAccessibilityLabels === 0;
-    })
-    .filter((a) => {
-      // Age filter — apps with no captured rating ('unknown') are excluded
-      // from both buckets, same contract as the accessibility filter.
-      if (!(ageFilter && childAgeBand)) {
-        return true;
+      if (accessibilityFilter) {
+        if (a.hasAccessibilityLabels == null) {
+          return false;
+        }
+        const ok =
+          accessibilityFilter === "has"
+            ? a.hasAccessibilityLabels === 1
+            : a.hasAccessibilityLabels === 0;
+        if (!ok) {
+          return false;
+        }
       }
-      return (
-        compareRatingToBand(childAgeBand, a.ageRating ?? null) === ageFilter
-      );
-    })
-    .sort((a, b) => {
+      if (
+        ageFilter &&
+        childAgeBand &&
+        compareRatingToBand(childAgeBand, a.ageRating ?? null) !== ageFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+    out.sort((a, b) => {
       if (sort === "name") {
         return a.name.localeCompare(b.name);
       }
@@ -1222,6 +1265,61 @@ export default function AppGrid({
       }
       return 0;
     });
+    return out;
+  }, [
+    prefilteredApps,
+    riskFilter,
+    accessibilityFilter,
+    ageFilter,
+    childAgeBand,
+    sort,
+  ]);
+
+  const accessibilityCounts = useMemo(() => {
+    let hasCount = 0;
+    let missingCount = 0;
+    let evaluatedCount = 0;
+    for (const app of prefilteredApps) {
+      if (app.hasAccessibilityLabels == null) {
+        continue;
+      }
+      evaluatedCount++;
+      if (app.hasAccessibilityLabels === 1) {
+        hasCount++;
+      } else {
+        missingCount++;
+      }
+    }
+    return { hasCount, missingCount, evaluatedCount };
+  }, [prefilteredApps]);
+
+  const ageCounts = useMemo(() => {
+    let withinCount = 0;
+    let aboveCount = 0;
+    if (ageFeatureOn && childAgeBand) {
+      for (const app of prefilteredApps) {
+        const verdict = compareRatingToBand(
+          childAgeBand,
+          app.ageRating ?? null
+        );
+        if (verdict === "within") {
+          withinCount++;
+        } else if (verdict === "above") {
+          aboveCount++;
+        }
+      }
+    }
+    return {
+      withinCount,
+      aboveCount,
+      evaluatedCount: withinCount + aboveCount,
+    };
+  }, [prefilteredApps, ageFeatureOn, childAgeBand]);
+
+  const changedAppIds = useMemo(
+    () => new Set(sorted.filter((a) => a.changeCount > 0).map((a) => a.id)),
+    [sorted]
+  );
 
   // Custom apps have no privacy labels of their own, so they only appear when
   // no specific risk filter is active — a "High risk" filter would otherwise
@@ -1257,7 +1355,7 @@ export default function AppGrid({
     if (ageFilter) {
       return [];
     }
-    const q = filter.trim().toLowerCase();
+    const q = deferredFilter.trim().toLowerCase();
     return [...manualApps]
       .filter((m) => {
         if (!q) {
@@ -1279,7 +1377,7 @@ export default function AppGrid({
       });
   }, [
     manualApps,
-    filter,
+    deferredFilter,
     riskFilter,
     mismatchOnly,
     accessibilityFilter,
@@ -1314,6 +1412,19 @@ export default function AppGrid({
   // extends the window. Tracked apps fill the window first, then custom
   // apps — same order the grid always rendered them in.
   const [renderCap, setRenderCap] = useState(RENDER_CHUNK);
+  // Reset the render window when filters or sort change so searching after
+  // scrolling deep into a large fleet doesn't synchronously re-render
+  // thousands of cards on every keystroke.
+  useEffect(() => {
+    setRenderCap(RENDER_CHUNK);
+  }, [
+    deferredFilter,
+    riskFilter,
+    sort,
+    mismatchOnly,
+    accessibilityFilter,
+    ageFilter,
+  ]);
   const visibleTracked = sorted.slice(0, renderCap);
   const visibleManual = filteredManualApps.slice(
     0,
@@ -2025,24 +2136,10 @@ export default function AppGrid({
       */}
       {f.filterAccessibility &&
         showAccessibilityFilter &&
+        accessibilityCounts.evaluatedCount > 0 &&
         (() => {
-          let hasCount = 0;
-          let missingCount = 0;
-          let evaluatedCount = 0;
-          for (const app of prefilteredApps) {
-            if (app.hasAccessibilityLabels == null) {
-              continue;
-            }
-            evaluatedCount++;
-            if (app.hasAccessibilityLabels === 1) {
-              hasCount++;
-            } else {
-              missingCount++;
-            }
-          }
-          if (evaluatedCount === 0) {
-            return null;
-          }
+          const { hasCount, missingCount, evaluatedCount } =
+            accessibilityCounts;
           return (
             <div className="access-filter-row" data-tour="accessibility-filter">
               <span className="access-filter-label" id="access-filter-label">
@@ -2121,24 +2218,9 @@ export default function AppGrid({
       */}
       {ageFeatureOn &&
         childAgeBand &&
+        ageCounts.evaluatedCount > 0 &&
         (() => {
-          let withinCount = 0;
-          let aboveCount = 0;
-          for (const app of prefilteredApps) {
-            const verdict = compareRatingToBand(
-              childAgeBand,
-              app.ageRating ?? null
-            );
-            if (verdict === "within") {
-              withinCount++;
-            } else if (verdict === "above") {
-              aboveCount++;
-            }
-          }
-          const evaluatedCount = withinCount + aboveCount;
-          if (evaluatedCount === 0) {
-            return null;
-          }
+          const { withinCount, aboveCount, evaluatedCount } = ageCounts;
           return (
             <div className="access-filter-row age-filter-row">
               <span className="access-filter-label" id="age-filter-label">
@@ -2240,15 +2322,17 @@ export default function AppGrid({
               {riskFilter || mismatchOnly ? "✓" : "📭"}
             </div>
             <div className="empty-state-title">
-              {mismatchOnly
-                ? tGrid("empty_all_clear_profile")
-                : riskFilter
-                  ? tGrid("empty_no_risk_apps", {
-                      level: tRisk(`${riskFilter}_label`).toLowerCase(),
-                    })
-                  : filter
-                    ? tGrid("empty_no_matches")
-                    : tGrid("empty_no_apps_tracked")}
+              {hydrating && filter
+                ? tGrid("loading_rest", { loaded: apps.length, total })
+                : mismatchOnly
+                  ? tGrid("empty_all_clear_profile")
+                  : riskFilter
+                    ? tGrid("empty_no_risk_apps", {
+                        level: tRisk(`${riskFilter}_label`).toLowerCase(),
+                      })
+                    : filter
+                      ? tGrid("empty_no_matches")
+                      : tGrid("empty_no_apps_tracked")}
             </div>
             <p className="empty-state-text">
               {mismatchOnly
@@ -2279,16 +2363,31 @@ export default function AppGrid({
               >
                 {tGrid("btn_clear_filter")}
               </button>
+            ) : filter || accessibilityFilter || ageFilter ? (
+              <button
+                className="btn btn-secondary"
+                onClick={() => {
+                  setFilter("");
+                  if (accessibilityFilter) {
+                    setAccessibilityFilter(null);
+                  }
+                  if (ageFilter) {
+                    setAgeFilter(null);
+                  }
+                }}
+                style={{ marginTop: 18 }}
+                type="button"
+              >
+                {tGrid("btn_clear_filter")}
+              </button>
             ) : (
-              !filter && (
-                <Link
-                  className="btn btn-primary"
-                  href="/onboard"
-                  style={{ marginTop: 18 }}
-                >
-                  {tGrid("btn_start_onboarding")}
-                </Link>
-              )
+              <Link
+                className="btn btn-primary"
+                href="/onboard"
+                style={{ marginTop: 18 }}
+              >
+                {tGrid("btn_start_onboarding")}
+              </Link>
             )}
           </div>
         ) : null
@@ -2303,7 +2402,7 @@ export default function AppGrid({
               const u = app.unlinkedCount ?? 0;
               const selectionIndex = selectedIds.indexOf(app.id);
               const isSelected = selectionIndex >= 0;
-              const isBulkSelected = bulkSelectedIds.includes(app.id);
+              const isBulkSelected = bulkSelectedSet.has(app.id);
               // In Select and Compare mode a click toggles the card rather
               // than opening the app, so the link is announced as a toggle
               // button carrying its state. aria-pressed is not allowed on
@@ -2978,9 +3077,7 @@ export default function AppGrid({
         <ReviewQueue
           apps={sorted as QueueAppInput[]}
           audience={audience}
-          changedAppIds={
-            new Set(sorted.filter((a) => a.changeCount > 0).map((a) => a.id))
-          }
+          changedAppIds={changedAppIds}
           hasProfile={hasProfile}
           onClose={() => setQueueOpen(false)}
           profileBadges={badges}
