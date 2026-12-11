@@ -85,11 +85,12 @@ export const FLAG_USAGE: Partial<Record<FlagKey, FlagUsage>> = {
     route: "/dashboard/apps",
     target: "flag.appgrid.filter.risk_buttons",
   },
+  // Retired by the UI polish pass: the apps page lost its own Add Apps
+  // button, so there is no route or target to show. The key stays in the
+  // registry so stored overrides still parse.
   "flag.appgrid.actions.add_apps": {
-    hint: "+ Add Apps button in the page header.",
+    hint: "Retired. The apps page no longer has its own Add Apps button; the one in the nav is always shown.",
     files: ["app/components/AppGrid.tsx"],
-    route: "/dashboard/apps",
-    target: "flag.appgrid.actions.add_apps",
   },
   "flag.appgrid.actions.compare_mode": {
     hint: "Compare button in the page header (toggles multi-select).",
