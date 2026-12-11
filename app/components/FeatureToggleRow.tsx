@@ -31,7 +31,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import type { FlagKey, FlagValue } from "@/lib/feature-flag-rules";
-import { clearFlagBundleCache } from "@/lib/use-flag-bundle";
+import { clearFlagBundleCache, loadFlagRows } from "@/lib/use-flag-bundle";
 
 interface ToggleDef {
   /** i18n key under `feature_toggle.features.*`. */
@@ -65,13 +65,6 @@ interface FlagState {
   override: FlagValue | null;
 }
 
-/** GET /api/feature-flags row shape (subset we consume). */
-interface ApiFlagRow {
-  focusValue: FlagValue;
-  key: string;
-  override: FlagValue | null;
-}
-
 type WriteErrorKind = "rate_limited" | "write_failed";
 
 export default function FeatureToggleRow() {
@@ -99,17 +92,13 @@ export default function FeatureToggleRow() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/feature-flags");
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as { flags?: ApiFlagRow[] };
+        const flagRows = await loadFlagRows();
         if (cancelled) {
           return;
         }
         const next = new Map<string, FlagState>();
         const wanted = new Set<string>(TOGGLES.map((tg) => tg.key));
-        for (const row of data.flags ?? []) {
+        for (const row of flagRows) {
           if (wanted.has(row.key)) {
             next.set(row.key, {
               focusValue: row.focusValue,

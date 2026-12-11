@@ -57,7 +57,11 @@ import {
 } from "react";
 import type { FlagValue } from "../../lib/feature-flag-rules";
 import { getFlagUsage } from "../../lib/feature-flag-usage";
-import { useResolvedFlag } from "../../lib/use-flag-bundle";
+import { clearFocusCache } from "../../lib/focus-client";
+import {
+  clearFlagBundleCache,
+  useResolvedFlag,
+} from "../../lib/use-flag-bundle";
 import {
   rovingTabIndex,
   useRovingRadioGroup,
@@ -942,6 +946,8 @@ export default function DevMenu() {
                 })
               : tDev("focus_saved", { audience: audienceLabel }))
         );
+        clearFocusCache();
+        clearFlagBundleCache();
         router.refresh();
       } catch (e) {
         flashToast(
@@ -1093,6 +1099,7 @@ export default function DevMenu() {
               ? tDev("kill_disabled_toast")
               : tDev("kill_enabled_toast"))
         );
+        clearFlagBundleCache();
         await fetchFlags("silent");
         router.refresh();
       } catch (e) {
@@ -1185,6 +1192,7 @@ export default function DevMenu() {
             throw new Error(`HTTP ${res.status}`);
           }
         }
+        clearFlagBundleCache();
         fetchFlags("silent");
         router.refresh();
         // The checklist's data lives in UserTasksProvider's own cache, which

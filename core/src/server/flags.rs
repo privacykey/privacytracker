@@ -52,7 +52,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::settings::get_setting_with;
+use super::settings::get_settings_map;
 use crate::jsstr::js_locale_compare;
 
 const RULES_JSON: &str = include_str!("flag_rules.json");
@@ -93,9 +93,17 @@ struct RulesFile {
     wired: Vec<String>,
 }
 
+struct SortedFlagMeta {
+    key: String,
+    surface: String,
+    hard_default: String,
+    wired: bool,
+}
+
 pub struct FlagRules {
     file: RulesFile,
     wired: HashSet<String>,
+    sorted_meta: Vec<SortedFlagMeta>,
 }
 
 impl FlagRules {
@@ -165,8 +173,32 @@ pub fn rules() -> &'static FlagRules {
     RULES.get_or_init(|| {
         let file: RulesFile =
             serde_json::from_str(RULES_JSON).expect("flag_rules.json is generated and valid");
-        let wired = file.wired.iter().cloned().collect();
-        FlagRules { file, wired }
+        let wired: HashSet<String> = file.wired.iter().cloned().collect();
+        let mut sorted_meta: Vec<SortedFlagMeta> = file
+            .hard_defaults
+            .iter()
+            .map(|(k, v)| SortedFlagMeta {
+                key: k.clone(),
+                surface: surface_of(k),
+                hard_default: v
+                    .as_str()
+                    .expect("hard_default is always a string")
+                    .to_string(),
+                wired: wired.contains(k),
+            })
+            .collect();
+        sorted_meta.sort_by(|a, b| {
+            if a.surface == b.surface {
+                js_locale_compare(&a.key, &b.key)
+            } else {
+                js_locale_compare(&a.surface, &b.surface)
+            }
+        });
+        FlagRules {
+            file,
+            wired,
+            sorted_meta,
+        }
     })
 }
 
@@ -246,8 +278,23 @@ pub enum ResolveError {
     DependencyCycle(String),
 }
 
-/// `computeFlag` — steps 1 to 7.
-fn compute_flag(key: &str, ctx: &Context, depth: usize) -> Result<String, ResolveError> {
+/// `computeFlag` — steps 1 to 7, with optional single-key override bypass
+/// (`ignore_override_for`) and per-request memoization (`memo`) so
+/// `resolve_focus_baseline` and `build_rows` avoid cloning `Context` or
+/// re-walking dependency chains.
+fn compute_flag_inner(
+    key: &str,
+    ctx: &Context,
+    ignore_override_for: Option<&str>,
+    mut memo: Option<&mut HashMap<String, String>>,
+    depth: usize,
+) -> Result<String, ResolveError> {
+    let bypass_this = ignore_override_for == Some(key);
+    if !bypass_this {
+        if let Some(cached) = memo.as_deref().and_then(|m| m.get(key)) {
+            return Ok(cached.clone());
+        }
+    }
     let rules = rules();
     if depth > 64 {
         return Err(ResolveError::DependencyCycle(key.to_string()));
@@ -300,15 +347,21 @@ fn compute_flag(key: &str, ctx: &Context, depth: usize) -> Result<String, Resolv
     //    included, before the test.
     let mut value = value.to_string();
     if let Some(parent) = rules.parent_of(key) {
-        let parent_value = compute_flag(parent, ctx, depth + 1)?;
+        let parent_value =
+            compute_flag_inner(parent, ctx, ignore_override_for, memo.as_deref_mut(), depth + 1)?;
         if rules.parent_hides_dependents(parent, &parent_value) {
             value = "off".to_string();
         }
     }
 
     // 7. The flag's own override — after the collapse, so it can undo it.
-    if let Some(over) = ctx.overrides.get(key) {
-        value = over.clone();
+    if !bypass_this {
+        if let Some(over) = ctx.overrides.get(key) {
+            value = over.clone();
+        }
+        if let Some(m) = memo {
+            m.insert(key.to_string(), value.clone());
+        }
     }
 
     Ok(value)
@@ -320,20 +373,20 @@ pub fn resolve_flag(key: &str, ctx: &Context) -> Result<String, ResolveError> {
     if ctx.kill_switch_off {
         return Ok(rules().hard_default(key).to_string());
     }
-    compute_flag(key, ctx, 0)
+    compute_flag_inner(key, ctx, None, None, 0)
 }
 
 /// `resolveFocusBaseline(key, ctx)`: the same resolution with this one key's
-/// override removed. `killSwitchOff` is copied across UNCHANGED — Node
-/// spreads the context and replaces only `overrides` — so stripping the
+/// override removed. `killSwitchOff` stays unchanged — so stripping the
 /// kill switch's own override does not turn the engine back on.
 pub fn resolve_focus_baseline(key: &str, ctx: &Context) -> Result<String, ResolveError> {
-    if !ctx.overrides.contains_key(key) {
-        return resolve_flag(key, ctx);
+    if ctx.kill_switch_off {
+        return Ok(rules().hard_default(key).to_string());
     }
-    let mut stripped = ctx.clone();
-    stripped.overrides.remove(key);
-    resolve_flag(key, &stripped)
+    if !ctx.overrides.contains_key(key) {
+        return compute_flag_inner(key, ctx, None, None, 0);
+    }
+    compute_flag_inner(key, ctx, Some(key), None, 0)
 }
 
 /// `surfaceOf`: the second dot-separated segment, or `"misc"`.
@@ -362,32 +415,45 @@ pub struct FlagRow {
     pub wired: bool,
 }
 
-/// The route body's `flags` array: one row per registry key, sorted by
-/// surface then key with `localeCompare`. Both sorts are stable and the
-/// comparator is total over distinct keys, so the pre-sort order is moot.
+/// The route body's `flags` array: one row per registry key, in the
+/// pre-sorted `(surface, key)` order computed once at startup.
 pub fn build_rows(ctx: &Context) -> Result<Vec<FlagRow>, ResolveError> {
     let rules = rules();
-    let mut rows = Vec::with_capacity(221);
-    for key in rules.keys() {
+    let mut rows = Vec::with_capacity(rules.sorted_meta.len());
+    let mut memo: HashMap<String, String> = HashMap::with_capacity(rules.sorted_meta.len());
+    for meta in &rules.sorted_meta {
+        let (current_value, focus_value) = if ctx.kill_switch_off {
+            (meta.hard_default.clone(), meta.hard_default.clone())
+        } else {
+            let current = compute_flag_inner(&meta.key, ctx, None, Some(&mut memo), 0)?;
+            let focus = if ctx.overrides.contains_key(&meta.key) {
+                compute_flag_inner(&meta.key, ctx, Some(&meta.key), Some(&mut memo), 0)?
+            } else {
+                current.clone()
+            };
+            (current, focus)
+        };
         rows.push(FlagRow {
-            key: key.to_string(),
-            surface: surface_of(key),
-            hard_default: rules.hard_default(key).to_string(),
-            current_value: resolve_flag(key, ctx)?,
-            focus_value: resolve_focus_baseline(key, ctx)?,
-            override_value: ctx.overrides.get(key).cloned(),
-            wired: rules.is_wired(key),
+            key: meta.key.clone(),
+            surface: meta.surface.clone(),
+            hard_default: meta.hard_default.clone(),
+            current_value,
+            focus_value,
+            override_value: ctx.overrides.get(&meta.key).cloned(),
+            wired: meta.wired,
         });
     }
-    rows.sort_by(|a, b| {
-        if a.surface == b.surface {
-            js_locale_compare(&a.key, &b.key)
-        } else {
-            js_locale_compare(&a.surface, &b.surface)
-        }
-    });
     Ok(rows)
 }
+
+const CONTEXT_SETTINGS_KEYS: [&str; 6] = [
+    "flag.focus.audience",
+    "flag.focus.goal.monitor",
+    "flag.focus.goal.cleanup",
+    "flag.focus.goal.minimal",
+    "flag.focus.goal.accessibility",
+    "runtime_environment",
+];
 
 /// `getResolverContextFromDb`, with the connection lock already held.
 ///
@@ -396,24 +462,25 @@ pub fn build_rows(ctx: &Context) -> Result<Vec<FlagRow>, ResolveError> {
 /// throws. The four goal reads have NO default in Node (`getSetting(key)`
 /// returns `undefined`, which `=== "true"` is false); `""` behaves the same.
 pub fn context_from_db(conn: &Connection) -> rusqlite::Result<Context> {
-    let get = |key: &str, default: &str| get_setting_with(conn, key, default);
+    let settings = get_settings_map(conn, &CONTEXT_SETTINGS_KEYS)?;
+    let get = |key: &str| settings.get(key).map(String::as_str).unwrap_or("");
 
-    let audience_raw = get("flag.focus.audience", "")?;
+    let audience_raw = get("flag.focus.audience");
     let audience = if audience_raw.is_empty() {
-        "self".to_string()
+        "self"
     } else {
         audience_raw
     };
     let goals = Goals::from_stored(
-        get("flag.focus.goal.monitor", "")? == "true",
-        get("flag.focus.goal.cleanup", "")? == "true",
-        get("flag.focus.goal.minimal", "")? == "true",
-        get("flag.focus.goal.accessibility", "")? == "true",
+        get("flag.focus.goal.monitor") == "true",
+        get("flag.focus.goal.cleanup") == "true",
+        get("flag.focus.goal.minimal") == "true",
+        get("flag.focus.goal.accessibility") == "true",
     );
-    let runtime_desktop = get("runtime_environment", "")? == "desktop"
+    let runtime_desktop = get("runtime_environment") == "desktop"
         || crate::host_env::var("PRIVACYTRACKER_RUNTIME").as_deref() == Ok("desktop");
 
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT flag_key, override_value FROM feature_flag_overrides WHERE quarantined = 0",
     )?;
     let overrides = stmt
@@ -422,7 +489,7 @@ pub fn context_from_db(conn: &Connection) -> rusqlite::Result<Context> {
         })?
         .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
 
-    Ok(Context::new(&audience, goals, runtime_desktop, overrides))
+    Ok(Context::new(audience, goals, runtime_desktop, overrides))
 }
 
 #[cfg(test)]

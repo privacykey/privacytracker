@@ -17,6 +17,7 @@ import {
   serialiseScopeParam,
 } from "@/lib/device-scope";
 import { clearFocusCache, fetchFocusShared } from "@/lib/focus-client";
+import { clearFlagBundleCache } from "@/lib/use-flag-bundle";
 
 /**
  * Client-side holder for the global device scope.
@@ -341,6 +342,7 @@ export default function DeviceScopeProvider({
           return false;
         }
         clearFocusCache();
+        clearFlagBundleCache();
         setAudienceState(next);
         return true;
       } catch {

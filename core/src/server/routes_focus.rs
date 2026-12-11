@@ -17,7 +17,7 @@ use axum::{extract::State, response::Response};
 use serde::Serialize;
 
 use super::json::json_ok;
-use super::settings::get_setting;
+use super::settings::get_settings_map;
 use super::AppState;
 use crate::jsnum::js_parse_int;
 
@@ -84,24 +84,40 @@ fn focus_updated_at(raw: &str) -> Option<i64> {
     js_parse_int(raw).filter(|n| *n > 0)
 }
 
-pub async fn focus(State(state): State<AppState>) -> Response {
-    let get = |key: &str, default: &str| get_setting(&state, key, default).unwrap_or_default();
+const FOCUS_SETTINGS_KEYS: [&str; 9] = [
+    "flag.focus.audience",
+    "flag.focus.goal.monitor",
+    "flag.focus.goal.cleanup",
+    "flag.focus.goal.minimal",
+    "flag.focus.goal.accessibility",
+    "ai_provider",
+    "flag.focus.workflow",
+    "guardian_child_age_band",
+    "flag.focus.updated_at",
+];
 
-    let audience_raw = get("flag.focus.audience", "");
+pub async fn focus(State(state): State<AppState>) -> Response {
+    let settings = {
+        let conn = state.db();
+        get_settings_map(&conn, &FOCUS_SETTINGS_KEYS).unwrap_or_default()
+    };
+    let get = |key: &str| settings.get(key).map(String::as_str).unwrap_or("");
+
+    let audience_raw = get("flag.focus.audience");
     // `|| "self"` — an empty stored value falls back, but audienceSet below
     // reports the raw emptiness rather than the fallback.
     let audience = if audience_raw.is_empty() {
         "self".to_string()
     } else {
-        audience_raw.clone()
+        audience_raw.to_string()
     };
     let audience_set = !audience_raw.is_empty();
 
     // Raw stored booleans, before mutual exclusion.
-    let raw_monitor = get("flag.focus.goal.monitor", "") == "true";
-    let raw_cleanup = get("flag.focus.goal.cleanup", "") == "true";
-    let minimal = get("flag.focus.goal.minimal", "") == "true";
-    let accessibility = get("flag.focus.goal.accessibility", "") == "true";
+    let raw_monitor = get("flag.focus.goal.monitor") == "true";
+    let raw_cleanup = get("flag.focus.goal.cleanup") == "true";
+    let minimal = get("flag.focus.goal.minimal") == "true";
+    let accessibility = get("flag.focus.goal.accessibility") == "true";
 
     // Minimal only changes presentation.
     let monitor = raw_monitor;
@@ -109,20 +125,20 @@ pub async fn focus(State(state): State<AppState>) -> Response {
 
     // `aiConfigured` is a two-way emptiness/disabled test, not a provider
     // normalisation — an unrecognised provider string counts as configured.
-    let ai_provider = get("ai_provider", "");
+    let ai_provider = get("ai_provider");
     let ai_configured = !ai_provider.is_empty() && ai_provider != "disabled";
 
     // A stored workflow wins when it validates; otherwise infer.
-    let stored_workflow = get("flag.focus.workflow", "");
-    let workflow = if FOCUS_WORKFLOWS.contains(&stored_workflow.as_str()) {
-        stored_workflow
+    let stored_workflow = get("flag.focus.workflow");
+    let workflow = if FOCUS_WORKFLOWS.contains(&stored_workflow) {
+        stored_workflow.to_string()
     } else {
         infer_focus_workflow(&audience, monitor, cleanup, minimal).to_string()
     };
 
-    let band = get("guardian_child_age_band", "");
-    let child_age_band = if AGE_BAND_KEYS.contains(&band.as_str()) {
-        Some(band)
+    let band = get("guardian_child_age_band");
+    let child_age_band = if AGE_BAND_KEYS.contains(&band) {
+        Some(band.to_string())
     } else {
         None
     };
@@ -137,7 +153,7 @@ pub async fn focus(State(state): State<AppState>) -> Response {
         ai_configured,
         workflow,
         child_age_band,
-        updated_at: focus_updated_at(&get("flag.focus.updated_at", "")),
+        updated_at: focus_updated_at(get("flag.focus.updated_at")),
     })
 }
 

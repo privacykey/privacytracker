@@ -5,13 +5,17 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { AgeBandKey } from "@/lib/age-rating";
+import { clearFocusCache } from "@/lib/focus-client";
 import type {
   PurposeFocusInput,
   ResolvedPurposeFocus,
 } from "@/lib/onboarding-purpose";
 import { seedSampleApps } from "@/lib/sample-apps";
 import type { UserTaskId } from "@/lib/tasks";
-import { useFlagValuesWithDefaults } from "@/lib/use-flag-bundle";
+import {
+  clearFlagBundleCache,
+  useFlagValuesWithDefaults,
+} from "@/lib/use-flag-bundle";
 import FocusPurposeForm from "./FocusPurposeForm";
 
 interface Props {
@@ -93,6 +97,8 @@ export default function WelcomeSplash({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(data.error ?? t("save_failed"));
     }
+    clearFocusCache();
+    clearFlagBundleCache();
   }
 
   async function commitAndContinue(
