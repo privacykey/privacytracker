@@ -198,9 +198,21 @@ pub fn authenticate_touch_id(reason: String) -> Result<bool, String> {
 /// counts in this app are tens at the absolute upper bound; anything
 /// past 999 is a UX overflow indicator at best.
 #[tauri::command]
-pub fn set_dock_badge(count: u32) -> Result<(), String> {
+pub fn set_dock_badge(app: AppHandle, count: u32) -> Result<(), String> {
     let capped = count.min(999) as usize;
-    crate::notifications::set_dock_badge(capped);
+    crate::notifications::set_dock_badge(&app, capped);
+    Ok(())
+}
+
+/// Flip native OS notification toasts live without restarting the app.
+#[tauri::command]
+pub fn set_native_notifications(
+    enabled: bool,
+    state: tauri::State<'_, crate::notifications::NativeNotificationsState>,
+) -> Result<(), String> {
+    state
+        .0
+        .store(enabled, std::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 

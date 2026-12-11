@@ -42,12 +42,46 @@ use axum::{
     response::Response,
 };
 use serde_json::{json, Map, Value};
+use std::sync::{Arc, OnceLock};
+use tokio::sync::Semaphore;
 
 const FORMATS: [&str; 4] = ["slack", "discord", "teams", "generic"];
 const FREQUENCIES: [&str; 4] = ["immediate", "daily_summary", "weekly_summary", "off"];
 const LAST_SENT: &str = "notification_webhook_last_sent";
-const RECENT: &str = "SELECT app_name, change_summary, created_at\n       FROM notifications\n       WHERE created_at >= ?\n       ORDER BY created_at DESC\n       LIMIT 50";
+const RECENT: &str = "SELECT app_name, change_summary, created_at\n       FROM notifications\n       WHERE created_at >= ? AND COALESCE(stale, 0) = 0\n       ORDER BY created_at DESC\n       LIMIT 50";
 const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+const MAX_INFLIGHT_IMMEDIATE: usize = 4;
+
+fn immediate_semaphore() -> &'static Arc<Semaphore> {
+    static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    SEM.get_or_init(|| Arc::new(Semaphore::new(MAX_INFLIGHT_IMMEDIATE)))
+}
+
+/// `summarizeNotificationSummary`: turn a stored `change_summary` JSON array
+/// into a single human-readable headline for webhook digests. Non-array strings
+/// pass through unchanged.
+pub(super) fn summarize_change_summary(raw: &str) -> String {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    for item in &items {
+        if let Some(desc) = item
+            .as_object()
+            .and_then(|o| o.get("description"))
+            .and_then(Value::as_str)
+        {
+            let trimmed = js_trim(desc);
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    if items.is_empty() {
+        return "No details".to_string();
+    }
+    let plural = if items.len() == 1 { "" } else { "s" };
+    format!("{} change{plural}", items.len())
+}
 
 pub(super) fn handles(spec: &RouteSpec) -> bool {
     matches!(
@@ -248,8 +282,17 @@ async fn post_immediate(fetcher: &dyn Fetcher, cfg: Config, n: Notification) {
         None => format!("📱 {}", n.summary),
     };
     let lines = vec![n.summary.clone()];
-    if let Err(e) = post_webhook(fetcher, &cfg, &title, &lines, &[n]).await {
-        super::diag::log_warn(format!("[webhook] immediate POST failed: {e}"));
+    match post_webhook(fetcher, &cfg, &title, &lines, &[n]).await {
+        Ok(posted) if !posted.ok => {
+            let detail = posted
+                .detail
+                .unwrap_or_else(|| format!("HTTP {}", posted.status));
+            super::diag::log_warn(format!("[webhook] immediate POST refused: {detail}"));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            super::diag::log_warn(format!("[webhook] immediate POST failed: {e}"));
+        }
     }
 }
 
@@ -257,9 +300,9 @@ async fn post_immediate(fetcher: &dyn Fetcher, cfg: Config, n: Notification) {
 /// called, as `postImmediateWebhook` reads it before its first await, and
 /// nothing is posted unless it says `immediate`. The POST itself is
 /// detached from the caller on the server, where a slow webhook must not
-/// hold a request or a sync, whatever accessor the caller has; it is made
-/// inline in the replay, whose fetcher cannot be shared and whose canned
-/// hop answers at once.
+/// hold a request or a sync, whatever accessor the caller has; concurrency
+/// is capped by `MAX_INFLIGHT_IMMEDIATE` so bulk syncs don't storm the
+/// receiver. In replay, where the fetcher cannot be shared, it runs inline.
 pub(crate) async fn fire_immediate(
     db: &mut dyn DbAccess,
     fetcher: &dyn Fetcher,
@@ -279,7 +322,11 @@ pub(crate) async fn fire_immediate(
     };
     match fetcher.shared() {
         Some(fetcher) => {
+            let sem = Arc::clone(immediate_semaphore());
             tokio::spawn(async move {
+                let Ok(_permit) = sem.acquire_owned().await else {
+                    return;
+                };
                 post_immediate(fetcher.as_ref(), cfg, notification).await;
             });
         }
@@ -342,7 +389,7 @@ pub(super) async fn maybe_post_summary(
                 .into_iter()
                 .map(|r| Notification {
                     app_name: r["app_name"].as_str().map(str::to_string),
-                    summary: js_string(&r["change_summary"]),
+                    summary: summarize_change_summary(&js_string(&r["change_summary"])),
                     created_at: r["created_at"].clone(),
                 })
                 .collect(),
@@ -372,7 +419,7 @@ pub(super) async fn maybe_post_summary(
         })
         .collect();
     match post_webhook(fetcher, &window.cfg, &title, &lines, &window.rows).await {
-        Ok(_) => {
+        Ok(posted) if posted.ok => {
             let stamped = db.with(|w| {
                 let mut cx = Cx { w, ids, now };
                 cx.set(LAST_SENT, &now.to_string())
@@ -381,6 +428,13 @@ pub(super) async fn maybe_post_summary(
                 super::diag::log_warn(format!("[webhook] summary cursor failed: {e}"));
             }
             count
+        }
+        Ok(posted) => {
+            let detail = posted
+                .detail
+                .unwrap_or_else(|| format!("HTTP {}", posted.status));
+            super::diag::log_warn(format!("[webhook] summary POST refused: {detail}"));
+            0
         }
         Err(e) => {
             super::diag::log_warn(format!("[webhook] summary POST failed: {e}"));
@@ -647,5 +701,21 @@ mod tests {
         assert_eq!(content.chars().count(), 951);
         let short = build_payload("discord", "hi", &[], &[]);
         assert_eq!(short["content"], "hi\n");
+    }
+
+    #[test]
+    fn summarize_change_summary_formats_json_arrays_and_preserves_plain_text() {
+        assert_eq!(
+            summarize_change_summary(
+                r#"[{"type":"added","description":"Now collects Location"}]"#
+            ),
+            "Now collects Location"
+        );
+        assert_eq!(
+            summarize_change_summary(r#"[{"type":"added"},{"type":"removed"}]"#),
+            "2 changes"
+        );
+        assert_eq!(summarize_change_summary("[]"), "No details");
+        assert_eq!(summarize_change_summary("plain summary"), "plain summary");
     }
 }

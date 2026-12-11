@@ -126,3 +126,29 @@ test("an unknown action is still refused", async () => {
   const res = await post({ action: "delete" });
   assert.equal(res.status, 400);
 });
+
+test("mark_read only marks due unread rows and preserves quiet-hours-deferred rows", async () => {
+  const now = Date.now();
+  db.prepare(
+    "INSERT INTO notifications (id, app_id, app_name, change_summary, created_at, read, not_before) VALUES (?, '123', 'Fixture App', ?, ?, 0, NULL)"
+  ).run("due-1", JSON.stringify([{ type: "added", description: "Due" }]), now);
+  db.prepare(
+    "INSERT INTO notifications (id, app_id, app_name, change_summary, created_at, read, not_before) VALUES (?, '123', 'Fixture App', ?, ?, 0, ?)"
+  ).run(
+    "deferred-1",
+    JSON.stringify([{ type: "added", description: "Deferred" }]),
+    now,
+    now + 3_600_000
+  );
+
+  const res = await post({ action: "mark_read" });
+  assert.equal(res.status, 200);
+
+  const rows = db
+    .prepare("SELECT id, read FROM notifications ORDER BY id")
+    .all() as Array<{ id: string; read: number }>;
+  assert.deepEqual(rows, [
+    { id: "deferred-1", read: 0 },
+    { id: "due-1", read: 1 },
+  ]);
+});

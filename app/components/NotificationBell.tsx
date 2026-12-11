@@ -71,6 +71,7 @@ const IMPORT_COMPLETION_NOTIFICATION_APP_ID = "__import__";
 const WAYBACK_RESUME_NOTIFICATION_APP_ID = "__wayback_resume__";
 const SYNC_RESUME_NOTIFICATION_APP_ID = "__sync_resume__";
 const POLICY_RESUME_NOTIFICATION_APP_ID = "__policy_resume__";
+const PARSER_FALLTHROUGH_NOTIFICATION_APP_ID = "__parser_fallthrough__";
 
 // Shape of a resume notification's first change-summary entry. The bell
 // reads only `type` + `description`, but typing it lets the renderer tell
@@ -175,39 +176,54 @@ export default function NotificationBell({
     }
   }, []);
 
-  // Load the user's per-type prefs on mount. We don't poll this — the settings
-  // page is the only place it changes and a full page nav through the nav bar
-  // remounts this component, so there's no missed-update risk in practice.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/notification-prefs");
-        if (!res.ok) {
-          return;
-        }
-        const data = await res.json();
-        if (cancelled) {
-          return;
-        }
-        const resolved =
-          data?.prefs && typeof data.prefs === "object"
-            ? resolveNotificationPrefs(data.prefs as NotificationPrefs)
-            : { ...DEFAULT_NOTIFICATION_PREFS };
-        setNotificationPrefs(resolved);
-      } catch (error) {
-        console.warn("[NotificationBell] loadNotificationPrefs failed:", error);
+  const loadNotificationPrefs = useCallback(async () => {
+    try {
+      const res = await fetch("/api/notification-prefs");
+      if (!res.ok) {
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      const data = await res.json();
+      const resolved =
+        data?.prefs && typeof data.prefs === "object"
+          ? resolveNotificationPrefs(data.prefs as NotificationPrefs)
+          : { ...DEFAULT_NOTIFICATION_PREFS };
+      setNotificationPrefs(resolved);
+    } catch (error) {
+      console.warn("[NotificationBell] loadNotificationPrefs failed:", error);
+    }
   }, []);
 
-  // Poll every 30s — gated by `flag.notifications.bell.polling` and paused
-  // while the tab is hidden. When polling is off, the initial fetch still
-  // runs so the bell isn't empty on load.
+  // Load the user's per-type prefs once the bell flag is enabled, and listen
+  // for live updates from Settings → Notifications so toggles apply without
+  // waiting for a page remount.
   useEffect(() => {
+    if (bellOn !== true) {
+      return;
+    }
+    void loadNotificationPrefs();
+    const onPrefsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<NotificationPrefs | undefined>)
+        .detail;
+      if (detail && typeof detail === "object") {
+        setNotificationPrefs(resolveNotificationPrefs(detail));
+        void fetchNotifs();
+      } else {
+        void loadNotificationPrefs();
+        void fetchNotifs();
+      }
+    };
+    window.addEventListener("notification-prefs:updated", onPrefsUpdated);
+    return () => {
+      window.removeEventListener("notification-prefs:updated", onPrefsUpdated);
+    };
+  }, [bellOn, fetchNotifs, loadNotificationPrefs]);
+
+  // Poll every 30s — gated by `flag.notifications.bell` and
+  // `flag.notifications.bell.polling`, and paused while the tab is hidden.
+  useEffect(() => {
+    if (bellOn !== true) {
+      return;
+    }
     void fetchNotifs();
     if (!pollingEnabled) {
       return;
@@ -227,7 +243,7 @@ export default function NotificationBell({
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [fetchNotifs, pollingEnabled]);
+  }, [bellOn, fetchNotifs, pollingEnabled]);
 
   // Imperative refresh handle — anyone in the layout can dispatch
   // `window.dispatchEvent(new CustomEvent('notifications:refresh'))` and
@@ -236,12 +252,15 @@ export default function NotificationBell({
   // for the next 30s poll. Also picked up after any other server-side
   // change that should reflect in the bell quickly.
   useEffect(() => {
+    if (bellOn !== true) {
+      return;
+    }
     const onRefresh = () => {
       void fetchNotifs();
     };
     window.addEventListener("notifications:refresh", onRefresh);
     return () => window.removeEventListener("notifications:refresh", onRefresh);
-  }, [fetchNotifs]);
+  }, [bellOn, fetchNotifs]);
 
   // Close on outside click or Escape
   useEffect(() => {
@@ -294,41 +313,41 @@ export default function NotificationBell({
   // the natural user flow is "open → realise mistake → Cmd-Z → done".
   const undoUnreadIdsRef = useRef<string[] | null>(null);
 
-  const toggleOpen = async () => {
-    if (!open && unread > 0) {
+  const toggleOpen = () => {
+    const nextOpen = !open;
+    setOpen(nextOpen);
+    if (nextOpen && unread > 0) {
       // Snapshot the ids that are about to be flipped to read, BEFORE
-      // we issue the mark-all-read POST. We capture from the visible
-      // notif state (post-prefs filter, unread-only) — that matches
-      // the user's mental model of "what was bold in the bell when I
-      // opened it" — but the undo POST will only re-unread those
-      // exact ids server-side, leaving rows the user marked read via
-      // any other path (per-app review, reset) alone.
+      // we issue the mark-all-read POST. The undo POST will only re-unread
+      // those exact ids server-side, leaving rows marked read via any other
+      // path (per-app review, reset) alone.
       const unreadIdsForUndo = notifs
         .filter((n) => n.read === 0)
         .map((n) => n.id);
       undoUnreadIdsRef.current = unreadIdsForUndo;
 
-      // Mark read and refresh. We mark EVERY notification as read, including
-      // hidden ones — the user has acknowledged the bell by opening it, and
-      // re-enabling a hidden type later shouldn't resurrect "unread" spam
-      // from events that fired while they were muted. The rows remain in
-      // the list either way, just no longer bolded.
-      await fetch("/api/notifications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "mark_read" }),
-      });
+      // Optimistically clear the badge and mark rows read immediately so
+      // opening the dropdown never stalls on the network round-trip.
       setUnread(0);
       setNotifs((prev) => prev.map((n) => ({ ...n, read: 1 })));
-      // Push the new count straight to the macOS Dock badge. Without
-      // this, the Rust-side notifications watcher only re-polls every
-      // 15s, so the badge would stay on its old value for up to ~10-15
-      // seconds after the user has clearly cleared their unread queue.
-      // No-op on the web build — `setDockBadge` returns early when
-      // `window.__TAURI__` isn't present.
       void setDockBadge(0);
+
+      void (async () => {
+        try {
+          const res = await fetch("/api/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "mark_read" }),
+          });
+          if (!res.ok) {
+            void fetchNotifs();
+          }
+        } catch (err) {
+          console.warn("[NotificationBell] mark_read failed:", err);
+          void fetchNotifs();
+        }
+      })();
     }
-    setOpen(!open);
   };
 
   // app:undo handler — flips the captured ids back to read=0.
@@ -432,14 +451,19 @@ export default function NotificationBell({
       }
       const data = await res.json();
       if (data?.prefs && typeof data.prefs === "object") {
-        setNotificationPrefs(
-          resolveNotificationPrefs(data.prefs as NotificationPrefs)
+        const resolved = resolveNotificationPrefs(
+          data.prefs as NotificationPrefs
         );
+        setNotificationPrefs(resolved);
+        window.dispatchEvent(
+          new CustomEvent("notification-prefs:updated", { detail: resolved })
+        );
+      } else {
+        // Label and policy rows are also filtered on the server, by the
+        // flags this PUT may have just moved, so a type switched on here
+        // only shows its rows after a fresh read.
+        void fetchNotifs();
       }
-      // Label and policy rows are also filtered on the server, by the
-      // flags this PUT may have just moved, so a type switched on here
-      // only shows its rows after a fresh read.
-      void fetchNotifs();
     } catch (err) {
       console.warn("[notif-bell] preference save failed:", err);
       setNotificationPrefs(before);
@@ -518,7 +542,11 @@ export default function NotificationBell({
                 </button>
               )}
               {visibleNotifs.length > 0 && (
-                <Link className="btn btn-ghost btn-sm" href="/dashboard/stats">
+                <Link
+                  className="btn btn-ghost btn-sm"
+                  href="/dashboard/stats"
+                  onClick={() => setOpen(false)}
+                >
                   {t("view_all")} →
                 </Link>
               )}
@@ -611,6 +639,9 @@ export default function NotificationBell({
                   n.app_id === POLICY_RESUME_NOTIFICATION_APP_ID ||
                   resumeType === "policy_resumed" ||
                   resumeType === "policy_stale_cleared";
+                const isParserFallthrough =
+                  n.app_id === PARSER_FALLTHROUGH_NOTIFICATION_APP_ID ||
+                  n.change_summary[0]?.type === "parser_fallthrough";
                 const isResume =
                   isWaybackResume || isSyncResume || isPolicyResume;
                 const isStaleHeal =
@@ -658,18 +689,21 @@ export default function NotificationBell({
                           ? "/dashboard/settings/sync#sync-status"
                           : isPolicyResume
                             ? "/dashboard/settings/policies#privacy-policies-bulk"
-                            : // Profile-mismatch entries land on the
-                              // privacy-types section of the app detail
-                              // page (the section that visualises which
-                              // categories exceed the user's profile).
-                              // The hash drives a one-shot blue pulse so
-                              // the user can find the relevant block at a
-                              // glance — see AppDetailView's hash-pulse
-                              // useEffect. Other change types still
-                              // route to #what-changed (the timeline).
-                              n.change_summary?.[0]?.type === "profile_mismatch"
-                              ? `/apps/${n.app_id}#profile-mismatch`
-                              : `/apps/${n.app_id}#what-changed`;
+                            : isParserFallthrough
+                              ? "/dashboard/diagnostics"
+                              : // Profile-mismatch entries land on the
+                                // privacy-types section of the app detail
+                                // page (the section that visualises which
+                                // categories exceed the user's profile).
+                                // The hash drives a one-shot blue pulse so
+                                // the user can find the relevant block at a
+                                // glance — see AppDetailView's hash-pulse
+                                // useEffect. Other change types still
+                                // route to #what-changed (the timeline).
+                                n.change_summary?.[0]?.type ===
+                                  "profile_mismatch"
+                                ? `/apps/${n.app_id}#profile-mismatch`
+                                : `/apps/${n.app_id}#what-changed`;
                 const headline = isTimeout
                   ? tHeadlines("ai_timeout")
                   : isManualAppsPrompt
@@ -692,7 +726,9 @@ export default function NotificationBell({
                             ? isStaleHeal
                               ? tHeadlines("policy_lock_cleared")
                               : tHeadlines("policy_resumed")
-                            : n.app_name;
+                            : isParserFallthrough
+                              ? tHeadlines("parser_fallthrough")
+                              : n.app_name;
                 const subline = isTimeout
                   ? (() => {
                       // Prefer the structured-data path when the notification
@@ -979,25 +1015,13 @@ export default function NotificationBell({
                 const preserveScroll = href.startsWith("/apps/");
                 const isStale = n.stale === 1;
                 // Stale rows point at an app the user no longer tracks via
-                // the import row that originated the notification. The app
-                // may still exist (it could be attached to a different
-                // import), but routing to /apps/<id> is semantically odd —
-                // the user expected to see the app this import now points
-                // at. We neutralise the click for stale rows so it just
-                // closes the panel without navigating.
-                const linkHref =
-                  isStale && href.startsWith("/apps/") ? "#" : href;
-                return (
-                  <Link
-                    aria-disabled={
-                      isStale && linkHref === "#" ? true : undefined
-                    }
-                    className={`notif-item ${n.read === 0 ? "unread" : ""}${isStale ? " is-stale" : ""}`}
-                    href={linkHref}
-                    key={n.id}
-                    onClick={() => setOpen(false)}
-                    scroll={!preserveScroll}
-                  >
+                // the import row that originated the notification. Render
+                // them as non-interactive rows rather than `<Link href="#">`
+                // so clicking never jumps the page to the top.
+                const isNonLinkStale = isStale && href.startsWith("/apps/");
+                const itemClassName = `notif-item ${n.read === 0 ? "unread" : ""}${isStale ? " is-stale" : ""}`;
+                const itemContent = (
+                  <>
                     {isTimeout ? (
                       <div
                         aria-hidden="true"
@@ -1035,6 +1059,13 @@ export default function NotificationBell({
                       >
                         {isStaleHeal ? "⚠" : "↻"}
                       </div>
+                    ) : isParserFallthrough ? (
+                      <div
+                        aria-hidden="true"
+                        className="notif-icon-placeholder"
+                      >
+                        ⚠
+                      </div>
                     ) : n.iconUrl ? (
                       <Image
                         alt={n.app_name}
@@ -1060,7 +1091,7 @@ export default function NotificationBell({
                             className="notif-stale-tag"
                             title={t("stale_app_title")}
                           >
-                            stale
+                            {t("stale_badge")}
                           </span>
                         )}
                       </div>
@@ -1069,6 +1100,25 @@ export default function NotificationBell({
                         {timeAgo(t, n.created_at)}
                       </div>
                     </div>
+                  </>
+                );
+                return isNonLinkStale ? (
+                  <div
+                    aria-disabled="true"
+                    className={itemClassName}
+                    key={n.id}
+                  >
+                    {itemContent}
+                  </div>
+                ) : (
+                  <Link
+                    className={itemClassName}
+                    href={href}
+                    key={n.id}
+                    onClick={() => setOpen(false)}
+                    scroll={!preserveScroll}
+                  >
+                    {itemContent}
                   </Link>
                 );
               })
@@ -1081,12 +1131,12 @@ export default function NotificationBell({
               without hunting through the sidebar. */}
           {visibleNotifs.length > 0 && hiddenUnread > 0 && (
             <div className="notif-dropdown-footer">
-              {hiddenUnread} unread hidden by your preferences &middot;{" "}
+              {t("hidden_unread_footer", { count: hiddenUnread })} &middot;{" "}
               <Link
                 href="/dashboard/settings/you#notifications"
                 onClick={() => setOpen(false)}
               >
-                Adjust
+                {t("hidden_unread_adjust")}
               </Link>
             </div>
           )}

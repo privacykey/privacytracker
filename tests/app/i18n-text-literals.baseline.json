@@ -82,9 +82,6 @@
   "app/components/KeyboardShortcuts.tsx": [
     "anywhere outside a text field to reopen this sheet."
   ],
-  "app/components/NotificationBell.tsx": [
-    "unread hidden by your preferences &middot;"
-  ],
   "app/components/onboard/SearchResultBlock.tsx": ["Bundle differs"],
   "app/components/onboard/Step2EnterApps.tsx": ["↺ Re-run import"],
   "app/components/settings/DeveloperSection.tsx": [
