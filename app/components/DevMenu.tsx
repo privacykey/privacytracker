@@ -55,6 +55,10 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  devMenuServerReadSuperseded,
+  supersedeDevMenuServerRead,
+} from "../../lib/dev-menu-opt-in";
 import type { FlagValue } from "../../lib/feature-flag-rules";
 import { getFlagUsage } from "../../lib/feature-flag-usage";
 import { useResolvedFlag } from "../../lib/use-flag-bundle";
@@ -336,6 +340,12 @@ export default function DevMenu() {
   // the API's answer back to localStorage so the rest of the file's
   // synchronous checks (and DevOptionsFeatureFlagPanel's same-tab
   // listener) pick it up without an additional round-trip.
+  //
+  // Only while nothing in this document has chosen yet. The switch
+  // lives in the Settings panel, not here, so a reply that arrives
+  // after the user turned it off used to put localStorage and this
+  // trigger back on behind a switch that still read off
+  // (lib/dev-menu-opt-in.ts).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -345,7 +355,11 @@ export default function DevMenu() {
           throw new Error(`HTTP ${res.status}`);
         }
         const data = (await res.json()) as { enabled?: boolean };
-        if (cancelled || data.enabled !== true) {
+        if (
+          cancelled ||
+          data.enabled !== true ||
+          devMenuServerReadSuperseded()
+        ) {
           return;
         }
         // Server says enabled — mirror to localStorage and broadcast
@@ -372,6 +386,9 @@ export default function DevMenu() {
       if (e.key !== DEV_MENU_STORAGE_KEY) {
         return;
       }
+      // A flip in another tab outranks a mount-time read this tab
+      // still has out.
+      supersedeDevMenuServerRead();
       setEnabled(e.newValue === "true");
     };
     const onSameTab = () => setEnabled(readInitialEnabled());

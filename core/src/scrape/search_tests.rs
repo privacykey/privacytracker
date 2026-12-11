@@ -130,7 +130,7 @@ fn search_and_lookup_match_node_calls_writes_and_batches() {
         let mut stmt = conn
             .prepare("SELECT * FROM app_settings ORDER BY rowid")
             .unwrap();
-        let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+        let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
         let settings: Vec<Value> = stmt
             .query_map([], |r| {
                 let mut row = Map::new();
