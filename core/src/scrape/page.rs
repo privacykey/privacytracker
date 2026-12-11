@@ -4,7 +4,7 @@
 //! JSON title are the errors that escape; everything else is a value.
 use super::{
     flags,
-    js::{at, js_regex, truthy, DOT},
+    js::{at_ref, js_regex, parse_server_data, truthy, DOT},
     plan::{self, WritePlan},
 };
 use crate::{jsstr::js_trim, outbound::sanitize_policy};
@@ -38,7 +38,8 @@ struct Patterns {
     aria_label_second: Regex,
     section: Regex,
     final_link: Regex,
-    script: Regex,
+    script_open: Regex,
+    script_close: Regex,
     on_the_app_store: Regex,
     app_dash_app_store: Regex,
     dash_app_store: Regex,
@@ -63,11 +64,12 @@ fn patterns() -> &'static Patterns {
             r#"(?i)id="notPurchasedLinks"[\s\S]*?<a\s+[^>]*?href="([^"]+)"[^>]*?>\s*Privacy Policy\s*</a>"#,
         ),
         final_link: js_regex(r#"(?i)<a\s+[^>]*?href="([^"]+)"[^>]*?>\s*Privacy Policy\s*</a>"#),
-        // Node: `(["'])serialized-server-data\1`. The back-reference is
-        // spelled out as the two quotings it can match.
-        script: js_regex(
-            r#"(?i)<script(?-u:\b)[^>]*(?-u:\b)id\s*=\s*(?:"serialized-server-data"|'serialized-server-data')[^>]*>([\s\S]*?)</script(?-u:\b)[^>]*>"#,
+        // Node: `(["'])serialized-server-data\1`. Split into open + close so
+        // the regex engine never runs PikeVM over a 500 KB `([\s\S]*?)` group.
+        script_open: js_regex(
+            r#"(?i)<script(?-u:\b)[^>]*(?-u:\b)id\s*=\s*(?:"serialized-server-data"|'serialized-server-data')[^>]*>"#,
         ),
+        script_close: js_regex(r"(?i)</script(?-u:\b)[^>]*>"),
         on_the_app_store: js_regex("(?i) on the App Store$"),
         app_dash_app_store: js_regex(&format!(r"(?i)\s+App\s*[-–]\s*App Store{DOT}*")),
         dash_app_store: js_regex(&format!(r"(?i)\s*[-–]\s*App Store{DOT}*")),
@@ -121,30 +123,26 @@ pub fn parse_page(url: &str, html: &str) -> Result<ParsedPage, String> {
     let privacy_policy_url = sanitize_policy(&policy);
 
     // ── serialized-server-data ──
-    let Some(script) = p.script.captures(html) else {
-        return Err(NO_SCRIPT.to_string());
-    };
-    // `JSON.parse` then `Array.isArray(raw) ? raw : (raw.data ?? [])`, both
-    // inside the same try: a `null` payload throws on `.data` and lands in
-    // the same catch as malformed JSON.
-    let raw: Value = serde_json::from_str(&script[1]).map_err(|_| BAD_JSON.to_string())?;
-    let data = match &raw {
-        Value::Array(_) => raw.clone(),
-        Value::Null => return Err(BAD_JSON.to_string()),
-        Value::Object(o) => match o.get("data") {
-            Some(v) if !v.is_null() => v.clone(),
-            _ => Value::Array(vec![]),
-        },
-        _ => Value::Array(vec![]),
-    };
+    let script_body = p
+        .script_open
+        .find(html)
+        .and_then(|open| {
+            p.script_close
+                .find_at(html, open.end())
+                .map(|close| &html[open.end()..close.start()])
+        })
+        .ok_or_else(|| NO_SCRIPT.to_string())?;
+    // Streaming selective parse: unwraps `Array.isArray(raw) ? raw : (raw.data ?? [])`
+    // while skipping unused App Store shelves (reviews, screenshots, editorial, etc.).
+    let data = parse_server_data(script_body, true, true).map_err(|()| BAD_JSON.to_string())?;
 
     // ── Name: prefer the JSON title; otherwise strip the og:title suffixes.
     // A truthy non-string title is `.trim()` on a non-string: a TypeError
     // nothing catches. ──
-    let json_title = at(&data, 0)["data"]["title"].clone();
-    if truthy(&json_title) {
+    let json_title = &at_ref(&data, 0)["data"]["title"];
+    if truthy(json_title) {
         match json_title {
-            Value::String(s) => name = js_trim(&s).to_string(),
+            Value::String(s) => name = js_trim(s).to_string(),
             _ => return Err("jsonTitle.trim is not a function".to_string()),
         }
     } else if name != "Unknown App" {

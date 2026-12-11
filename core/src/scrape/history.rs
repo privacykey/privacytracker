@@ -23,7 +23,7 @@
 //! row's transaction, the Save Page Now attempt entry — and released for
 //! every archive request.
 use super::{
-    js::{at, has_length, iterate, truthy},
+    js::{at_ref, has_length, iterate, parse_server_data, truthy},
     persist::{json_of, message, DbAccess, Ids, Writer},
     shoebox,
     wayback::{self, Capture, Unavailable},
@@ -281,27 +281,28 @@ fn looks_like_app_store_product_page(html: &str) -> bool {
 pub fn parse_privacy_items_from_archived_html(
     html: &str,
 ) -> Result<Option<Vec<TypeSnapshot>>, String> {
-    static SCRIPT: OnceLock<Regex> = OnceLock::new();
-    let script = SCRIPT.get_or_init(|| {
-        Regex::new(
-            r#"<script[^>]*id="serialized-server-data"[^>]*>((?s:.)*?)</script(?-u:\b)[^>]*>"#,
-        )
-        .expect("static regex")
+    static SCRIPT_OPEN: OnceLock<Regex> = OnceLock::new();
+    static SCRIPT_CLOSE: OnceLock<Regex> = OnceLock::new();
+    let script_open = SCRIPT_OPEN.get_or_init(|| {
+        Regex::new(r#"<script[^>]*id="serialized-server-data"[^>]*>"#).expect("static regex")
     });
-    let data: Value = match script.captures(html) {
-        Some(c) => match serde_json::from_str::<Value>(&c[1]) {
-            Ok(Value::Array(items)) => Value::Array(items),
-            Ok(Value::Object(mut o)) => match o.remove("data") {
-                Some(v) if !v.is_null() => v,
-                _ => Value::Array(vec![]),
-            },
-            Ok(_) => Value::Array(vec![]),
-            Err(_) => Value::Null,
-        },
-        None => Value::Null,
+    let script_close = SCRIPT_CLOSE
+        .get_or_init(|| Regex::new(r"</script(?-u:\b)[^>]*>").expect("static regex"));
+    let data: Value = if html.contains("serialized-server-data") {
+        let body = script_open.find(html).and_then(|open| {
+            script_close
+                .find_at(html, open.end())
+                .map(|close| &html[open.end()..close.start()])
+        });
+        match body {
+            Some(json_str) => parse_server_data(json_str, false, false).unwrap_or(Value::Null),
+            None => Value::Null,
+        }
+    } else {
+        Value::Null
     };
     let chain: Result<Value, ()> = (|| {
-        let shelf_map = at(&data, 0)["data"]["shelfMapping"].clone();
+        let shelf_map = &at_ref(&data, 0)["data"]["shelfMapping"];
         let mut items = Value::Array(vec![]);
         if has_length(&shelf_map["privacyTypes"]["items"]) {
             items = shelf_map["privacyTypes"]["items"].clone();
@@ -365,7 +366,7 @@ pub fn parse_privacy_items_from_archived_html(
             }
         }
         if !has_length(&items) {
-            let page_data = at(&data, 0)["data"]["pageData"].clone();
+            let page_data = &at_ref(&data, 0)["data"]["pageData"];
             if has_length(&page_data["shelves"]) {
                 for shelf in iterate(&page_data["shelves"]).map_err(drop)? {
                     if shelf.is_null() {
@@ -499,12 +500,13 @@ fn snapshot_before(
     app_id: &str,
     before_ms: i64,
 ) -> Result<Option<Vec<TypeSnapshot>>, String> {
-    let blob: Option<Option<String>> = conn
-        .query_row(
+    let mut stmt = conn
+        .prepare_cached(
             "SELECT snapshot_json\n         FROM privacy_snapshots\n        WHERE app_id = ? AND scraped_at < ?\n        ORDER BY scraped_at DESC\n        LIMIT 1",
-            rusqlite::params![app_id, before_ms],
-            |r| r.get(0),
         )
+        .map_err(message)?;
+    let blob: Option<Option<String>> = stmt
+        .query_row(rusqlite::params![app_id, before_ms], |r| r.get(0))
         .optional()
         .map_err(message)?;
     stored_snapshot(blob.flatten().as_deref().filter(|s| !s.is_empty()))
@@ -578,11 +580,17 @@ fn repair_successor_wayback_diff(
 ) -> Result<(), String> {
     let next = w
         .conn
-        .query_row(
+        .prepare_cached(
             "SELECT id, source, snapshot_json\n         FROM privacy_snapshots\n        WHERE app_id = ? AND scraped_at > ?\n        ORDER BY scraped_at ASC\n        LIMIT 1",
-            rusqlite::params![app_id, inserted_at_ms],
-            |r| Ok((r.get::<_, Sql>(0)?, json_of(r.get::<_, Sql>(1)?), json_of(r.get::<_, Sql>(2)?))),
         )
+        .map_err(message)?
+        .query_row(rusqlite::params![app_id, inserted_at_ms], |r| {
+            Ok((
+                r.get::<_, Sql>(0)?,
+                json_of(r.get::<_, Sql>(1)?),
+                json_of(r.get::<_, Sql>(2)?),
+            ))
+        })
         .optional()
         .map_err(message)?;
     let Some((id, source, blob)) = next else {
@@ -1723,11 +1731,9 @@ pub(crate) const MAX_ALTERNATE_URLS: usize = 3;
 /// value or an entry that is not this app's address is ignored.
 pub(crate) fn read_alternate_urls(conn: &Connection, app_id: &str) -> Result<Vec<String>, String> {
     let raw: Option<String> = conn
-        .query_row(
-            "SELECT value FROM app_settings WHERE key = ?",
-            [alternate_urls_key(app_id)],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT value FROM app_settings WHERE key = ?")
+        .map_err(message)?
+        .query_row([alternate_urls_key(app_id)], |r| r.get(0))
         .optional()
         .map_err(message)?;
     let Some(Value::Array(entries)) = raw.and_then(|r| serde_json::from_str(&r).ok()) else {
@@ -1769,7 +1775,7 @@ pub(crate) fn history_starts_late(first_capture_ms: Option<i64>, released_ms: Op
 /// The wayback rows already held, oldest first.
 fn stored_wayback_rows(conn: &Connection, app_id: &str) -> Result<Vec<StoredRow>, String> {
     let rows: Vec<(f64, Value, Value)> = conn
-        .prepare("SELECT scraped_at, wayback_snapshot_url, snapshot_json\n         FROM privacy_snapshots\n        WHERE app_id = ? AND source = 'wayback'\n        ORDER BY scraped_at, rowid")
+        .prepare_cached("SELECT scraped_at, wayback_snapshot_url, snapshot_json\n         FROM privacy_snapshots\n        WHERE app_id = ? AND source = 'wayback'\n        ORDER BY scraped_at, rowid")
         .map_err(message)?
         .query_map([app_id], |r| {
             Ok((

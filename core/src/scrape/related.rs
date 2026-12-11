@@ -2,7 +2,7 @@
 //! the first of its candidate keys that yields items, capped at ten
 //! records. Nothing in it throws on JSON input, so Node's `null` arm
 //! ("could not decide") is unreachable.
-use super::js::{at, truthy};
+use super::js::{at_ref, truthy};
 use crate::jsstr::{js_string, js_trim};
 use serde_json::Value;
 
@@ -42,7 +42,7 @@ const SHELF_CANDIDATES: [(&[&str], &str); 2] = [
 
 pub fn extract(data: &Value) -> Vec<RelatedApp> {
     let mut out = vec![];
-    let shelf_map = at(data, 0)["data"]["shelfMapping"].clone();
+    let shelf_map = &at_ref(data, 0)["data"]["shelfMapping"];
     if !matches!(shelf_map, Value::Object(_) | Value::Array(_)) {
         return out;
     }

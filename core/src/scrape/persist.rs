@@ -237,7 +237,9 @@ impl<'a> Writer<'a> {
             });
         }
         self.conn
-            .execute(sql, params_from_iter(params.iter().map(to_sql)))
+            .prepare_cached(sql)
+            .map_err(message)?
+            .execute(params_from_iter(params.iter().map(to_sql)))
             .map_err(message)
     }
 
@@ -429,17 +431,17 @@ pub(super) fn persist_page(
 
     // ── The pre-commit reads ──
     let existing = conn
-        .query_row(
+        .prepare_cached(
             "SELECT id, currentVersion, versionUpdatedAt, ageRating FROM apps WHERE id = ?",
-            [&id],
-            |r| {
-                Ok((
-                    json_of(r.get::<_, Sql>(1)?),
-                    json_of(r.get::<_, Sql>(2)?),
-                    json_of(r.get::<_, Sql>(3)?),
-                ))
-            },
         )
+        .map_err(message)?
+        .query_row([&id], |r| {
+            Ok((
+                json_of(r.get::<_, Sql>(1)?),
+                json_of(r.get::<_, Sql>(2)?),
+                json_of(r.get::<_, Sql>(3)?),
+            ))
+        })
         .optional()
         .map_err(message)?;
     let is_existing = existing.is_some();
@@ -834,11 +836,11 @@ pub(super) fn persist_page(
 /// here, but Node wrote every blob this reads.
 fn latest_snapshot(conn: &Connection, app_id: &str) -> Result<Option<Vec<TypeSnapshot>>, String> {
     let blob: Option<String> = conn
-        .query_row(
+        .prepare_cached(
             "\n    SELECT snapshot_json FROM privacy_snapshots\n    WHERE app_id = ?\n    ORDER BY scraped_at DESC\n    LIMIT 1\n  ",
-            [app_id],
-            |r| r.get(0),
         )
+        .map_err(message)?
+        .query_row([app_id], |r| r.get(0))
         .optional()
         .map_err(message)?;
     blob.map(|json| {
@@ -851,7 +853,7 @@ fn latest_snapshot(conn: &Connection, app_id: &str) -> Result<Option<Vec<TypeSna
 /// `buildSnapshot`: the privacy rows in insertion order.
 pub(crate) fn build_snapshot(conn: &Connection, app_id: &str) -> Result<Vec<TypeSnapshot>, String> {
     let mut types = conn
-        .prepare("SELECT id, identifier, title FROM privacy_types WHERE app_id = ?")
+        .prepare_cached("SELECT id, identifier, title FROM privacy_types WHERE app_id = ?")
         .map_err(message)?;
     let rows = types
         .query_map([app_id], |r| {
@@ -864,12 +866,12 @@ pub(crate) fn build_snapshot(conn: &Connection, app_id: &str) -> Result<Vec<Type
         .map_err(message)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(message)?;
-    let mut out = vec![];
+    let mut out = Vec::with_capacity(rows.len());
+    let mut cat_stmt = conn
+        .prepare_cached("SELECT identifier, title FROM privacy_categories WHERE type_id = ?")
+        .map_err(message)?;
     for (type_id, identifier, title) in rows {
-        let mut categories = conn
-            .prepare("SELECT identifier, title FROM privacy_categories WHERE type_id = ?")
-            .map_err(message)?;
-        let categories = categories
+        let categories = cat_stmt
             .query_map([&type_id], |r| {
                 Ok(CategorySnapshot {
                     identifier: Some(json_of(r.get::<_, Sql>(0)?)),
@@ -891,7 +893,7 @@ pub(crate) fn build_snapshot(conn: &Connection, app_id: &str) -> Result<Vec<Type
 /// `buildAccessibilitySnapshot`: ordered by identifier.
 fn build_accessibility_snapshot(conn: &Connection, app_id: &str) -> Result<Vec<Feature>, String> {
     let mut stmt = conn
-        .prepare("SELECT identifier, title, description, icon_template FROM accessibility_features WHERE app_id = ? ORDER BY identifier")
+        .prepare_cached("SELECT identifier, title, description, icon_template FROM accessibility_features WHERE app_id = ? ORDER BY identifier")
         .map_err(message)?;
     let rows = stmt
         .query_map([app_id], |r| {

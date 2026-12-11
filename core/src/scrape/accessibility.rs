@@ -2,7 +2,7 @@
 //! header variant first, the compact shelf second, an empty list when only
 //! the header exists, `None` when nothing does. Nothing in it throws on
 //! JSON input, so the try/catch around it in Node never fires.
-use super::js::{at, truthy};
+use super::js::{at_ref, truthy};
 use crate::jsstr::js_trim;
 use regex::Regex;
 use serde_json::Value;
@@ -29,7 +29,7 @@ pub fn slugify(title: &str) -> String {
 }
 
 pub fn extract(data: &Value) -> Option<Vec<Feature>> {
-    let shelf_mapping = at(data, 0)["data"]["shelfMapping"].clone();
+    let shelf_mapping = &at_ref(data, 0)["data"]["shelfMapping"];
     if !matches!(shelf_mapping, Value::Object(_) | Value::Array(_)) {
         return None;
     }

@@ -433,8 +433,9 @@ fn builder_with<R: Resolve + 'static>(resolver: Arc<R>) -> reqwest::ClientBuilde
         .referer(false)
         .connect_timeout(Duration::from_secs(15))
         .dns_resolver(resolver)
-        .pool_max_idle_per_host(1)
-        .pool_idle_timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(8)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30))
 }
 fn builder() -> reqwest::ClientBuilder {
     builder_with(Arc::new(PublicResolver))
@@ -713,9 +714,14 @@ async fn perform(hop: &dyn Hop, request: Request, check_dns: bool) -> Result<Rep
             ));
         }
         // Content-Length was read above; cap the decoded stream, compressed
-        // bombs included.
+        // bombs included. Pre-size from declared length (clamped to 512 KiB so
+        // an untrusted huge header cannot force a giant upfront allocation).
         reader = decode(reader, &reply_headers).await?;
-        let mut body = Vec::new();
+        let initial_cap = declared
+            .filter(|n| n.is_finite() && *n > 0.0)
+            .map(|n| (n as usize).min(request.max_bytes).min(512 * 1024))
+            .unwrap_or(0);
+        let mut body = Vec::with_capacity(initial_cap);
         // `reader.read()` rejects with the timeout's `DOMException` or
         // with `terminated`, as the streamed read does.
         reader

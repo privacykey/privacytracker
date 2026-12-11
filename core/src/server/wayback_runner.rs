@@ -124,22 +124,82 @@ fn is_undefined(v: &Value) -> bool {
     v.as_str() == Some(UNDEFINED)
 }
 
-fn strip_undefined(v: &Value) -> Value {
-    match v {
-        Value::Object(m) => Value::Object(
-            m.iter()
-                .filter(|(_, v)| !is_undefined(v))
-                .map(|(k, v)| (k.clone(), strip_undefined(v)))
-                .collect(),
-        ),
-        Value::Array(a) => Value::Array(a.iter().map(strip_undefined).collect()),
-        other => other.clone(),
+/// Zero-clone serializer over `&Value` that omits object entries whose value is
+/// the `UNDEFINED` sentinel, matching `JSON.stringify` without cloning the tree.
+struct SkipUndefined<'a>(&'a Value);
+
+impl serde::Serialize for SkipUndefined<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self.0 {
+            Value::Object(m) => {
+                let mut map = serializer.serialize_map(None)?;
+                for (k, v) in m {
+                    if !is_undefined(v) {
+                        map.serialize_entry(k, &SkipUndefined(v))?;
+                    }
+                }
+                map.end()
+            }
+            Value::Array(a) => {
+                let mut seq = serializer.serialize_seq(Some(a.len()))?;
+                for v in a {
+                    seq.serialize_element(&SkipUndefined(v))?;
+                }
+                seq.end()
+            }
+            other => other.serialize(serializer),
+        }
     }
 }
 
-/// `JSON.stringify`.
+/// Zero-clone serializer for a top-level state object that replaces (in place
+/// when already present, appended when absent) a small list of scalar keys
+/// while omitting `UNDEFINED` entries throughout the tree.
+struct StateOverlay<'a> {
+    root: &'a Value,
+    overrides: &'a [(&'static str, Value)],
+}
+
+impl serde::Serialize for StateOverlay<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let Value::Object(m) = self.root else {
+            return SkipUndefined(self.root).serialize(serializer);
+        };
+        let mut emitted = [false; 4];
+        debug_assert!(self.overrides.len() <= emitted.len());
+        let mut map = serializer.serialize_map(None)?;
+        for (k, v) in m {
+            if let Some(pos) = self.overrides.iter().position(|(ok, _)| *ok == k) {
+                emitted[pos] = true;
+                let ov = &self.overrides[pos].1;
+                if !is_undefined(ov) {
+                    map.serialize_entry(k, &SkipUndefined(ov))?;
+                }
+            } else if !is_undefined(v) {
+                map.serialize_entry(k, &SkipUndefined(v))?;
+            }
+        }
+        for (idx, (ok, ov)) in self.overrides.iter().enumerate() {
+            if !emitted[idx] && !is_undefined(ov) {
+                map.serialize_entry(ok, &SkipUndefined(ov))?;
+            }
+        }
+        map.end()
+    }
+}
+
+/// `JSON.stringify` without cloning the `Value` tree.
+#[cfg(test)]
 pub(crate) fn stringify(v: &Value) -> String {
-    strip_undefined(v).to_string()
+    serde_json::to_string(&SkipUndefined(v)).expect("Value serialises")
+}
+
+/// Zero-clone `JSON.stringify` with top-level key overrides (in place when
+/// present, appended in slice order when absent).
+pub(crate) fn stringify_with_overrides(v: &Value, overrides: &[(&'static str, Value)]) -> String {
+    serde_json::to_string(&StateOverlay { root: v, overrides }).expect("Value serialises")
 }
 
 /// `obj.key = value`: in place when present, appended when new.
@@ -202,14 +262,16 @@ pub(crate) fn read_bulk_state(cx: &Cx) -> Option<Value> {
 }
 
 /// `writeBulkState`: the version, a normalised status and `updatedAt`,
-/// each in place when the blob already has the key.
+/// each in place when the blob already has the key — serialised directly
+/// without cloning the queue.
 pub(crate) fn write_bulk_state(cx: &mut Cx, next: &Value) -> Result<(), String> {
-    let mut payload = next.clone();
     let status = normalise_run_status(get(next, "status"));
-    set(&mut payload, "version", json!(STATE_SCHEMA_VERSION));
-    set(&mut payload, "status", json!(status));
-    set(&mut payload, "updatedAt", json!(cx.now));
-    cx.set(STATE_KEY, &stringify(&payload))
+    let overrides = [
+        ("version", json!(STATE_SCHEMA_VERSION)),
+        ("status", json!(status)),
+        ("updatedAt", json!(cx.now)),
+    ];
+    cx.set(STATE_KEY, &stringify_with_overrides(next, &overrides))
 }
 
 pub(crate) fn clear_bulk_state(cx: &mut Cx) -> Result<(), String> {
@@ -507,25 +569,29 @@ pub(crate) fn cached_listing(cx: &Cx, app: &AppRow, alternates: &[String]) -> Op
 /// listing led, plus the stored address it was taken for and each older
 /// address's own timestamps.
 fn cache_listing(cx: &mut Cx, app: &AppRow, listing: &AppListing) -> Result<(), String> {
-    let of = |address: &str| -> Vec<&str> {
-        listing
-            .captures
-            .iter()
-            .filter(|c| wayback::capture_address(&c.url) == Some(address))
-            .map(|c| c.timestamp.as_str())
-            .collect()
-    };
+    let mut by_address: HashMap<&str, Vec<&str>> = HashMap::new();
+    for c in &listing.captures {
+        if let Some(addr) = wayback::capture_address(&c.url) {
+            by_address.entry(addr).or_default().push(c.timestamp.as_str());
+        }
+    }
+    let empty: &[&str] = &[];
     let mut cache = json!({
         "fetchedAt": cx.now,
         "url": listing.lookup_url,
-        "timestamps": of(&listing.lookup_url),
+        "timestamps": by_address.get(listing.lookup_url.as_str()).map_or(empty, Vec::as_slice),
         "storedUrl": app.url,
     });
     if !listing.alternate_urls.is_empty() {
         cache["alternates"] = listing
             .alternate_urls
             .iter()
-            .map(|url| json!({ "url": url, "timestamps": of(url) }))
+            .map(|url| {
+                json!({
+                    "url": url,
+                    "timestamps": by_address.get(url.as_str()).map_or(empty, Vec::as_slice),
+                })
+            })
             .collect();
     }
     cx.set(&capture_cache_key(&app.id), &cache.to_string())
@@ -596,14 +662,20 @@ pub(crate) fn estimate_reads(
     }
     let first = first_ms.unwrap_or(APP_STORE_HISTORICAL_FLOOR_MS);
     let last = last_ms.unwrap_or(now);
-    let mut anchors = 0;
-    let mut anchor = now - YEAR_MS;
-    while anchor > APP_STORE_HISTORICAL_FLOOR_MS {
-        if anchor > first && anchor < last {
-            anchors += 1;
-        }
-        anchor -= YEAR_MS;
-    }
+    // Count k >= 1 such that lower < now - k * YEAR_MS < last,
+    // where lower = max(first, APP_STORE_HISTORICAL_FLOOR_MS).
+    let lower = first.max(APP_STORE_HISTORICAL_FLOOR_MS);
+    let anchors = if now > lower && last > lower {
+        let k_max = (now - lower - 1) / YEAR_MS;
+        let k_min = if now >= last {
+            ((now - last) / YEAR_MS) + 1
+        } else {
+            1
+        };
+        (k_max - k_min + 1).max(0)
+    } else {
+        0
+    };
     let skeleton = (2 + anchors).min(capture_count);
     if skeleton < 2 {
         return skeleton;
@@ -710,17 +782,18 @@ pub(crate) fn build_initial_queue(cx: &Cx) -> Result<Vec<Value>, String> {
 }
 
 fn lookup_app_row(cx: &Cx, app_id: &str) -> Result<Option<AppRow>, String> {
-    let rows = super::stats::query(
-        cx.w.conn,
-        "SELECT id, url, name FROM apps WHERE id = ?",
-        &[rusqlite::types::Value::Text(app_id.to_string())],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().next().map(|r| AppRow {
-        id: r["id"].as_str().unwrap_or("").to_string(),
-        name: r["name"].as_str().unwrap_or("").to_string(),
-        url: r["url"].as_str().unwrap_or("").to_string(),
-    }))
+    cx.w.conn
+        .prepare_cached("SELECT id, url, name FROM apps WHERE id = ?")
+        .map_err(|e| e.to_string())?
+        .query_row([app_id], |r| {
+            Ok(AppRow {
+                id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                url: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                name: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            })
+        })
+        .optional()
+        .map_err(|e| e.to_string())
 }
 
 /// How long a throttle waits: archive.org's `Retry-After`, or five minutes
@@ -1629,7 +1702,8 @@ async fn read_all(
             let app_name = str_of(entry, "appName").to_string();
             set(state, "currentAppId", json!(app_id));
             add(&mut state["totals"], "appsAttempted", 1);
-            persist(cx, state)?;
+            // `finish_if_control_requested` just synced control status in this same locked section.
+            write_bulk_state(cx, state)?;
             emit(
                 ctl.writer,
                 frame(
@@ -1778,7 +1852,7 @@ async fn read_all(
                     ),
                 );
                 emit(ctl.writer, frame("estimate", json!({ "estimate": estimate })));
-                finish_if_control_requested(cx, state, ctl)
+                finish_if_control_requested_synced(cx, state, ctl)
             })?,
             Walked::Failed(message) => io.section(|cx| -> Result<Option<RunResult>, String> {
                 let entry = &mut state["queue"][index];
@@ -1818,7 +1892,7 @@ async fn read_all(
                     ),
                 );
                 emit(ctl.writer, frame("estimate", json!({ "estimate": estimate })));
-                finish_if_control_requested(cx, state, ctl)
+                finish_if_control_requested_synced(cx, state, ctl)
             })?,
         };
         if let Some(finished) = finished {
@@ -1896,31 +1970,104 @@ fn complete(io: &mut Io<'_>, ctl: &Ctl<'_>, state: &mut Value) -> Result<RunResu
     })
 }
 
+/// Streaming validator for `queue`: confirms it is a JSON array while
+/// skipping every element with zero heap allocations.
+struct QueueIsArray(bool);
+
+impl<'de> serde::Deserialize<'de> for QueueIsArray {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = QueueIsArray;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(QueueIsArray(true))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(QueueIsArray(false))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(QueueIsArray(false))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(QueueIsArray(false))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(QueueIsArray(false))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(QueueIsArray(false))
+            }
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(QueueIsArray(false))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(QueueIsArray(false))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ControlHeader {
+    version: Option<Value>,
+    #[serde(rename = "runId")]
+    run_id: Option<Value>,
+    queue: Option<QueueIsArray>,
+    status: Option<Value>,
+    #[serde(rename = "pauseRequestedAt")]
+    pause_requested_at: Option<Value>,
+    #[serde(rename = "cancelRequestedAt")]
+    cancel_requested_at: Option<Value>,
+}
+
 /// `syncControlStatusFromDisk`: a pause or cancel the PATCH wrote for
-/// this run is copied onto the in-memory state.
+/// this run is copied onto the in-memory state — parsed in a streaming pass
+/// without allocating the queue array.
 fn sync_control_status_from_disk(cx: &Cx, state: &mut Value) {
-    let Some(persisted) = read_bulk_state(cx) else {
-        return;
-    };
-    if persisted["runId"] != state["runId"] {
+    let raw = cx.get(STATE_KEY, "");
+    if raw.is_empty() {
         return;
     }
-    let status = str_of(&persisted, "status");
+    let Ok(header) = serde_json::from_str::<ControlHeader>(&raw) else {
+        return;
+    };
+    let valid_version = matches!(
+        header.version.as_ref(),
+        Some(v) if *v == json!(1) || *v == json!(2) || *v == json!(STATE_SCHEMA_VERSION)
+    );
+    let Some(run_id) = header.run_id.as_ref().filter(|v| v.is_string()) else {
+        return;
+    };
+    if !valid_version || !header.queue.is_some_and(|q| q.0) || *run_id != state["runId"] {
+        return;
+    }
+    let status = normalise_run_status(header.status.as_ref());
     if status == "pause_requested" || status == "cancel_requested" {
         set(state, "status", json!(status));
         set(
             state,
             "pauseRequestedAt",
-            get(&persisted, "pauseRequestedAt")
-                .cloned()
-                .unwrap_or_else(undefined),
+            header.pause_requested_at.unwrap_or_else(undefined),
         );
         set(
             state,
             "cancelRequestedAt",
-            get(&persisted, "cancelRequestedAt")
-                .cloned()
-                .unwrap_or_else(undefined),
+            header.cancel_requested_at.unwrap_or_else(undefined),
         );
     }
 }
@@ -1933,6 +2080,16 @@ fn finish_if_control_requested(
     ctl: &Ctl<'_>,
 ) -> Result<Option<RunResult>, String> {
     sync_control_status_from_disk(cx, state);
+    finish_if_control_requested_synced(cx, state, ctl)
+}
+
+/// Same as `finish_if_control_requested` when `sync_control_status_from_disk`
+/// already ran in the current locked database section.
+fn finish_if_control_requested_synced(
+    cx: &mut Cx,
+    state: &mut Value,
+    ctl: &Ctl<'_>,
+) -> Result<Option<RunResult>, String> {
     match str_of(state, "status") {
         "pause_requested" => pause_run(cx, state, ctl, "user", None).map(Some),
         "cancel_requested" => {
@@ -2319,5 +2476,73 @@ mod tests {
         assert_eq!(human_duration(300_000), "5 min");
         assert_eq!(human_duration(90_500), "2 min");
         assert_eq!(human_duration(1_000), "1s");
+    }
+
+    #[test]
+    fn estimate_reads_o1_matches_loop() {
+        let floor = APP_STORE_HISTORICAL_FLOOR_MS;
+        let cases = [
+            (0, None, None, floor + 5 * YEAR_MS),
+            (1, Some(floor), Some(floor + YEAR_MS), floor + 5 * YEAR_MS),
+            (500, None, None, floor + 5 * YEAR_MS),
+            (500, Some(floor), Some(floor + 5 * YEAR_MS - 50), floor + 5 * YEAR_MS + 100),
+            (500, Some(floor + 2 * YEAR_MS), Some(floor + 4 * YEAR_MS), floor + 5 * YEAR_MS),
+            (500, Some(floor + 6 * YEAR_MS), Some(floor + 7 * YEAR_MS), floor + 5 * YEAR_MS),
+            (500, Some(floor - YEAR_MS), Some(floor + 5 * YEAR_MS + YEAR_MS), floor + 5 * YEAR_MS),
+            (10, Some(floor + YEAR_MS), Some(floor + YEAR_MS), floor + 5 * YEAR_MS),
+        ];
+        for (count, first_ms, last_ms, now) in cases {
+            let expected = if count <= 0 {
+                0
+            } else {
+                let first = first_ms.unwrap_or(floor);
+                let last = last_ms.unwrap_or(now);
+                let mut anchors = 0;
+                let mut anchor = now - YEAR_MS;
+                while anchor > floor {
+                    if anchor > first && anchor < last {
+                        anchors += 1;
+                    }
+                    anchor -= YEAR_MS;
+                }
+                let skeleton = (2 + anchors).min(count);
+                if skeleton < 2 {
+                    skeleton
+                } else {
+                    let bisect = ceil_log2(count / (skeleton - 1)).min(MAX_BISECT_READS);
+                    (skeleton + bisect).min(count)
+                }
+            };
+            assert_eq!(
+                estimate_reads(count, first_ms, last_ms, now),
+                expected,
+                "mismatch for ({count}, {first_ms:?}, {last_ms:?}, {now})"
+            );
+        }
+    }
+
+    #[test]
+    fn stringify_with_overrides_preserves_order_and_skips_undefined() {
+        let mut state = json!({ "version": 1, "runId": "r", "status": "running", "updatedAt": 1 });
+        set(&mut state, "pausedAt", undefined());
+        let out = stringify_with_overrides(
+            &state,
+            &[
+                ("version", json!(3)),
+                ("status", json!("paused")),
+                ("updatedAt", json!(99)),
+            ],
+        );
+        assert_eq!(
+            out,
+            r#"{"version":3,"runId":"r","status":"paused","updatedAt":99}"#
+        );
+        // Appends missing keys in slice order.
+        let minimal = json!({ "runId": "r" });
+        let out2 = stringify_with_overrides(
+            &minimal,
+            &[("version", json!(3)), ("updatedAt", json!(42))],
+        );
+        assert_eq!(out2, r#"{"runId":"r","version":3,"updatedAt":42}"#);
     }
 }

@@ -68,6 +68,7 @@ use axum::{
 use regex::Regex;
 use rusqlite::types::Value as Sql;
 use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 // ── The SQL, verbatim from lib/imports.ts and lib/import-queue.ts ────
@@ -464,15 +465,51 @@ fn add_import_items(
     if items.is_empty() {
         return Ok(vec![]);
     }
-    let mut statements: Vec<(String, Vec<Value>)> = vec![];
-    let mut results = vec![];
+    // Preload existing items for this import (first rowid per query wins, matching
+    // `WHERE import_id = ? AND query = ? ORDER BY rowid LIMIT 1`) in one query.
+    let mut existing_by_query: HashMap<String, Value> = HashMap::new();
+    for row in read_rows(
+        cx,
+        "SELECT * FROM import_items WHERE import_id = ? ORDER BY rowid ASC",
+        &[text(import_id)],
+    )? {
+        if let Some(q) = row["query"].as_str() {
+            existing_by_query
+                .entry(q.to_string())
+                .or_insert(row);
+        }
+    }
+    // Preload all candidate app IDs that exist in `apps` in chunked IN queries.
+    let mut candidate_app_ids: Vec<&str> = items
+        .iter()
+        .filter_map(|i| i.app_id.as_str().filter(|s| !s.is_empty()))
+        .collect();
+    candidate_app_ids.sort_unstable();
+    candidate_app_ids.dedup();
+    let mut known_app_ids: HashSet<String> = HashSet::with_capacity(candidate_app_ids.len());
+    for chunk in candidate_app_ids.chunks(500) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let sql = format!("SELECT id FROM apps WHERE id IN ({placeholders})");
+        let mut stmt = cx.w.conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let params: Vec<Sql> = chunk.iter().map(|s| text(s)).collect();
+        let ids_iter = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        for id in ids_iter {
+            known_app_ids.insert(id.map_err(|e| e.to_string())?);
+        }
+    }
+    let resolve_cached = |v: &Value| -> Value {
+        match v.as_str().filter(|s| !s.is_empty()) {
+            Some(id) if known_app_ids.contains(id) => json!(id),
+            _ => Value::Null,
+        }
+    };
+
+    let mut statements: Vec<(String, Vec<Value>)> = Vec::with_capacity(items.len());
+    let mut results = Vec::with_capacity(items.len());
     for item in items {
-        let existing = read_one(
-            cx,
-            "SELECT * FROM import_items\n       WHERE import_id = ? AND query = ?\n       ORDER BY rowid LIMIT 1",
-            &[text(import_id), text(&item.query)],
-        )?;
-        if let Some(existing) = existing {
+        if let Some(existing) = existing_by_query.get(&item.query) {
             let existing_id = existing["id"].as_str().unwrap_or("").to_string();
             if existing["status"] == "removed" {
                 // Tombstone — the row stays as it is, and is what the caller gets.
@@ -481,7 +518,7 @@ fn add_import_items(
                 }
                 continue;
             }
-            let safe_app_id = resolve_safe_app_id(cx, &item.app_id)?;
+            let safe_app_id = resolve_cached(&item.app_id);
             let sql = "UPDATE import_items SET status = ?, edited_query = ?, app_id = ?, app_name = ?, developer = ?, url = ?, icon_url = ?, country = ?, scrape_error = ?, next_attempt_at = ? WHERE id = ?";
             statements.push((
                 sql.to_string(),
@@ -520,7 +557,7 @@ fn add_import_items(
             continue;
         }
         let id = cx.ids.short_id(cx.w.conn, "iti")?;
-        let safe_app_id = resolve_safe_app_id(cx, &item.app_id)?;
+        let safe_app_id = resolve_cached(&item.app_id);
         statements.push((
             INSERT_ITEM.to_string(),
             vec![

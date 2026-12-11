@@ -7,7 +7,7 @@
 //! is not iterable, or an `items` that is not — escape from the scrape.
 use super::{
     accessibility::{self, Feature},
-    js::{at, has_length, iterate, truthy},
+    js::{at_ref, has_length, iterate, truthy},
     related::{self, RelatedApp},
     shoebox,
 };
@@ -106,7 +106,7 @@ fn select_privacy_items(data: &Value, html: &str) -> Value {
     // `Err(())` is the TypeError Node's catch swallows; `items` keeps what
     // was pushed before it.
     let chain = (|| -> Result<(), ()> {
-        let shelf_map = at(data, 0)["data"]["shelfMapping"].clone();
+        let shelf_map = &at_ref(data, 0)["data"]["shelfMapping"];
 
         // Product-page shelf, taken whole.
         if has_length(&shelf_map["privacyTypes"]["items"]) {
@@ -173,7 +173,7 @@ fn select_privacy_items(data: &Value, html: &str) -> Value {
 
         // Generic pageData shelves.
         if !has_length(&items) {
-            let page_data = at(data, 0)["data"]["pageData"].clone();
+            let page_data = &at_ref(data, 0)["data"]["pageData"];
             if has_length(&page_data["shelves"]) {
                 for shelf in iterate(&page_data["shelves"]).map_err(drop)? {
                     if shelf.is_null() {

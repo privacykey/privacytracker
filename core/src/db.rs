@@ -372,6 +372,8 @@ pub fn open_and_migrate(path: &Path) -> rusqlite::Result<Connection> {
            ON import_items(app_id);
          CREATE INDEX IF NOT EXISTS idx_import_items_removed_app_id
            ON import_items(removed_app_id);
+         CREATE INDEX IF NOT EXISTS idx_import_items_import_query
+           ON import_items(import_id, query);
          CREATE INDEX IF NOT EXISTS idx_notifications_app_id
            ON notifications(app_id);
          CREATE INDEX IF NOT EXISTS idx_notifications_read_created

@@ -24,7 +24,9 @@ use super::{
     policy_store::{sync_policy_analysis_streamed, FollowUps, Phase, PolicyRequest, SyncOptions},
     stats::truthy,
     sync_runner::Clock,
-    wayback_runner::{get, has_pending_work, set, stringify, summarise, undefined, Writer},
+    wayback_runner::{
+        get, has_pending_work, set, stringify_with_overrides, summarise, undefined, Writer,
+    },
     writes::Cx,
 };
 use crate::{
@@ -65,12 +67,13 @@ pub(crate) fn read_state(cx: &Cx) -> Option<Value> {
 }
 
 /// `writePolicyBulkState`: the version and `updatedAt`, each in place when
-/// the blob already has the key.
+/// the blob already has the key — serialised directly without cloning the queue.
 pub(crate) fn write_state(cx: &mut Cx, next: &Value) -> Result<(), String> {
-    let mut payload = next.clone();
-    set(&mut payload, "version", json!(STATE_SCHEMA_VERSION));
-    set(&mut payload, "updatedAt", json!(cx.now));
-    cx.set(STATE_KEY, &stringify(&payload))
+    let overrides = [
+        ("version", json!(STATE_SCHEMA_VERSION)),
+        ("updatedAt", json!(cx.now)),
+    ];
+    cx.set(STATE_KEY, &stringify_with_overrides(next, &overrides))
 }
 
 pub(crate) fn clear_state(cx: &mut Cx) -> Result<(), String> {
@@ -158,7 +161,9 @@ fn lookup_app_row(cx: &Cx, app_id: &Value) -> Result<Option<AppRow>, String> {
         _ => rusqlite::types::Value::Null,
     };
     cx.w.conn
-        .query_row(APP_SELECT, [param], app_row)
+        .prepare_cached(APP_SELECT)
+        .map_err(|e| e.to_string())?
+        .query_row([param], app_row)
         .optional()
         .map_err(|e| e.to_string())
 }
