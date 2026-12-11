@@ -1,5 +1,4 @@
 {
-  "_comment": "Round 2 skeleton — populated initially with audience-aware copy needed for the tour and the focus surfaces. Round 3 PRs (3, 4, 5) extract the remaining ~2000 strings from existing components.",
   "feature_toggle": {
     "heading": "Fine-tune features",
     "hint": "Optional. Switch individual features on or off — your choice here overrides what the goals above would turn on.",
@@ -1820,32 +1819,6 @@
       "empty": "No flags to show."
     }
   },
-  "migration_error": {
-    "headline": "Something went wrong updating your settings",
-    "subhead": "We couldn't finish migrating to the new focus system. Step `{step}` failed: {error}",
-    "retry": "Try again",
-    "diagnostic_copy": "Copy diagnostic"
-  },
-  "sample_data_banner": {
-    "text": "Showing sample data — import your own apps to start"
-  },
-  "empty_state": {
-    "self": {
-      "headline": "Welcome to your privacy auditor",
-      "subhead": "Let's see what your apps are up to.",
-      "cta": "Add apps"
-    },
-    "loved_one": {
-      "headline": "Audit apps for someone you care about",
-      "subhead": "Add their apps to see what they collect.",
-      "cta": "Add apps"
-    },
-    "guardian": {
-      "headline": "Set up your child's privacy audit",
-      "subhead": "Add the apps on their device to see what each one collects.",
-      "cta": "Add apps"
-    }
-  },
   "annotations": {
     "sidebar_title": "Notes",
     "editor_placeholder": "Add a note about this app…",
@@ -1929,9 +1902,6 @@
     "rel_yesterday": "yesterday",
     "rel_days": "{count}d ago",
     "rel_months": "{count}mo ago"
-  },
-  "annotation_banner": {
-    "text": "You have {count} annotated apps from your recommendation"
   },
   "stats": {
     "page_title": "Statistics",
@@ -4419,6 +4389,24 @@
       "goals": "Goals",
       "accessibility": "Accessibility modifier",
       "tour": "Replay the tour"
+    },
+    "body": {
+      "what_is_blurb": "A small bundle of preferences — what you want to do, who it’s for, and which individual features you want — that the app uses to decide what to show, what to hide, and what to highlight.",
+      "what_is_p1": "You set it on the welcome screen (or skip and accept the defaults), and you can change it any time from <link>Settings → Your focus</link>.",
+      "what_is_p2": "Every individual feature is also yours to flip. The focus screen has a row of feature toggles for the common ones (AI summaries, Compare, Privacy Map, and so on), and you can change any feature under <link>Developer Options → Feature flags</link>. A feature you switch on or off there wins over what your goals would set.",
+      "audiences_blurb": "Who the apps you’re auditing belong to. Picks the default surface area — power-user controls vs. simpler maintenance view.",
+      "audience_self": "<strong>For me</strong> — you’re auditing your own apps and you’ll act on what you find. Default: full surface, all power-user controls available.",
+      "audience_loved_one": "<strong>For someone I care about</strong> — you’re checking apps for another adult who’ll make their own call. Default: share/export features elevated so you can hand recommendations over; the audit-bundle export is enabled, letting you ship findings as a JSON file the recipient imports into their own copy of the app.",
+      "audience_guardian": "<strong>For a child or dependant</strong> — you’re responsible for someone else’s device. Default: simpler surface — keyboard shortcuts, the Compare page, debug logs, and the technical-feeling parts of the app are hidden so casual maintenance is straightforward. None of it is locked, though; flip anything back on via Developer Options.",
+      "goals_blurb": "What you want out of the app. Pick more than one if you like — and combine them with “Keep it simple” whenever you want less chrome.",
+      "goals_intro": "On the welcome screen you pick <strong>what you’d like to do</strong> — and you can choose more than one. <em>Monitor my apps for changes</em> and <em>Clean up my phone</em> each switch on the tools below. <em>Help a friend</em> is about <em>who</em> you’re checking for rather than a tool — it sets the audience to someone else (see <link>Audiences</link> above). <strong>Keep it simple</strong> is a presentation modifier that trims dashboard density and diagnostic detail while keeping your chosen goals, tools, and notifications active.",
+      "goal_monitor": "<strong>Monitor my apps for changes</strong> — we keep an eye on your apps and tell you when one starts asking for more. You get a timeline, plain-language policy summaries, history charts, and notifications.",
+      "goal_cleanup": "<strong>Clean up my phone</strong> — we spot the apps that take the most and put them first, with risk labels, profile-mismatch flags, and a hand to remove or replace them. Low-severity apps tuck away so the decisions worth making stay up top.",
+      "goal_minimal": "<strong>Keep it simple</strong> — a calmer presentation modifier. Works alongside Monitor and Clean up to reduce dashboard density and diagnostic chrome without turning off your chosen goals or notifications.",
+      "accessibility_blurb": "Works alongside any goal combination above and shows accessibility tools independently.",
+      "accessibility_p1": "Tick <strong>I also need accessibility info for my apps</strong>. This shows the accessibility panel on app detail pages, turns on the accessibility filter row in the app grid, auto-shows the accessibility-profile setup step in onboarding, and enables the accessibility-changes notification type. It works alongside any primary goal, and accessibility wins locally even when “Keep it simple” would otherwise hide extra panels.",
+      "tour_blurb": "Want a refresher on what you’re looking at?",
+      "tour_replay_cta": "Replay the dashboard tour →"
     }
   },
   "legal_page": {
