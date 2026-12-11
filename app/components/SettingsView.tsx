@@ -780,6 +780,9 @@ export default function SettingsView({
         : resolveNotificationPrefs(sanitizeNotificationPrefs(value));
       setNotificationPrefs(resolved);
       setSavedNotificationPrefs(resolved);
+      window.dispatchEvent(
+        new CustomEvent("notification-prefs:updated", { detail: resolved })
+      );
     },
   });
 

@@ -808,32 +808,36 @@ export function versionUpdateNotificationsEnabled(): boolean {
     .versionUpdates;
 }
 
-function getEnabledTypeFilter(): {
-  label_changes: boolean;
-  policy_updates: boolean;
+export interface EnabledNotificationTypes {
   accessibility_changes: boolean;
+  label_changes: boolean;
   new_privacy_types: boolean;
-} {
-  const fallback = {
+  policy_updates: boolean;
+}
+
+export function getEnabledTypeFilter(): EnabledNotificationTypes {
+  const fallback: EnabledNotificationTypes = {
     label_changes: true,
     policy_updates: true,
     accessibility_changes: true,
     new_privacy_types: true,
   };
   try {
-    const { resolveFlagFromDb } =
+    const { getResolverContextFromDb } =
       require("./feature-flags-server") as typeof import("./feature-flags-server");
+    const { resolveFlag } =
+      require("./feature-flags") as typeof import("./feature-flags");
+    const ctx = getResolverContextFromDb();
     return {
       label_changes:
-        resolveFlagFromDb("flag.notifications.types.label_changes") === "on",
+        resolveFlag("flag.notifications.types.label_changes", ctx) === "on",
       policy_updates:
-        resolveFlagFromDb("flag.notifications.types.policy_updates") === "on",
+        resolveFlag("flag.notifications.types.policy_updates", ctx) === "on",
       accessibility_changes:
-        resolveFlagFromDb("flag.notifications.types.accessibility_changes") ===
+        resolveFlag("flag.notifications.types.accessibility_changes", ctx) ===
         "on",
       new_privacy_types:
-        resolveFlagFromDb("flag.notifications.types.new_privacy_types") ===
-        "on",
+        resolveFlag("flag.notifications.types.new_privacy_types", ctx) === "on",
     };
   } catch {
     return fallback;
@@ -857,10 +861,13 @@ function applyTypeFilter(
   });
 }
 
-export function getNotifications(limit = 30) {
+export function getNotifications(
+  limit = 30,
+  preResolvedEnabled?: EnabledNotificationTypes
+) {
   // Quiet-hours filter: NULL not_before means "show now".
   const now = Date.now();
-  const enabled = getEnabledTypeFilter();
+  const enabled = preResolvedEnabled ?? getEnabledTypeFilter();
   return (
     (
       db
@@ -899,10 +906,12 @@ export function getNotifications(limit = 30) {
   );
 }
 
-export function getUnreadCount(): number {
+export function getUnreadCount(
+  preResolvedEnabled?: EnabledNotificationTypes
+): number {
   // Quiet-hours + per-type filters apply.
   const now = Date.now();
-  const enabled = getEnabledTypeFilter();
+  const enabled = preResolvedEnabled ?? getEnabledTypeFilter();
   // Fast path: every type on → per-type filter is a no-op, use SQL count.
   if (
     enabled.label_changes &&
@@ -952,7 +961,10 @@ export function clearAllNotifications(): number {
 }
 
 export function markAllRead(): void {
-  db.prepare("UPDATE notifications SET read = 1").run();
+  const now = Date.now();
+  db.prepare(
+    "UPDATE notifications SET read = 1 WHERE read = 0 AND (not_before IS NULL OR not_before <= ?)"
+  ).run(now);
 }
 
 /**

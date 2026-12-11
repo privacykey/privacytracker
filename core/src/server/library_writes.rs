@@ -52,7 +52,8 @@ const DELETE_VERDICT: &str = "DELETE FROM app_verdicts\n     WHERE app_id = ? AN
 const INSERT_VERDICT_BULK: &str = "INSERT INTO app_verdicts\n       (id, app_id, verdict, rationale, source, source_name, set_at, updated_at)\n     VALUES (?, ?, ?, ?, 'user', NULL, ?, ?)";
 const UPDATE_VERDICT_BULK: &str =
     "UPDATE app_verdicts\n     SET verdict = ?, rationale = ?, updated_at = ?\n     WHERE id = ?";
-const MARK_ALL_READ: &str = "UPDATE notifications SET read = 1";
+const MARK_ALL_READ: &str =
+    "UPDATE notifications SET read = 1 WHERE read = 0 AND (not_before IS NULL OR not_before <= ?)";
 const DELETE_ALL_NOTIFICATIONS: &str = "DELETE FROM notifications";
 const INSERT_ANNOTATION: &str = "INSERT INTO annotations\n       (id, app_id, content, source, source_name, visibility, tag,\n        created_at, updated_at, deleted_at)\n     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)";
 const SOFT_DELETE_ANNOTATION: &str =
@@ -874,7 +875,7 @@ fn notifications_post(cx: &mut Cx, body: BodyOutcome) -> Response {
     }
     let action = prop(&body, "action").and_then(Value::as_str);
     if action == Some("mark_read") {
-        if cx.w.run(MARK_ALL_READ, vec![]).is_err() {
+        if cx.w.run(MARK_ALL_READ, vec![json!(cx.now)]).is_err() {
             return internal_error();
         }
         return json_ok(&json!({ "success": true }));

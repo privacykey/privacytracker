@@ -2768,6 +2768,9 @@
       "system": "系统"
     },
     "stale_app_title": "此通知来源的导入现在指向不同的 App Store 列表。",
+    "stale_badge": "已过期",
+    "hidden_unread_footer": "{count} 条未读通知已按你的偏好隐藏",
+    "hidden_unread_adjust": "调整",
     "time_just_now": "刚刚",
     "time_minutes_ago": "{count} 分钟前",
     "time_hours_ago": "{count} 小时前",
@@ -2783,7 +2786,8 @@
       "sync_resumed": "App Store 同步已恢复",
       "sync_lock_cleared": "App Store 同步锁已清除",
       "policy_resumed": "隐私政策同步已恢复",
-      "policy_lock_cleared": "政策同步锁已清除"
+      "policy_lock_cleared": "政策同步锁已清除",
+      "parser_fallthrough": "App Store 解析警告"
     },
     "sublines": {
       "ai_timeout_default": "一次 AI 调用在完成前已中止。",

@@ -27,6 +27,7 @@
     "allow-get-diagnostics-report",
     "allow-authenticate-touch-id",
     "allow-set-dock-badge",
+    "allow-set-native-notifications",
     "allow-set-tray-visible",
     "allow-reveal-main-window",
     "allow-install-verified-update",

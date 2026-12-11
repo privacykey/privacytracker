@@ -56,8 +56,12 @@ struct NotificationsResponse {
     unread_count: i64,
 }
 
-pub fn spawn_watcher(app: AppHandle, base_url: String, native_notifications: bool) {
-    let native_on = Arc::new(AtomicBool::new(native_notifications));
+/// Shared toggle controlling whether the background notification watcher fires
+/// native OS toasts. Managed as Tauri state so the Settings switch updates it
+/// live without requiring an app restart.
+pub struct NativeNotificationsState(pub Arc<AtomicBool>);
+
+pub fn spawn_watcher(app: AppHandle, base_url: String, native_on: Arc<AtomicBool>) {
     // Per-session watermark. Seeded to i64::MAX on first tick so we don't
     // backfill-toast; the tick below will reset it to the actual max
     // created_at once the first response lands. That pattern also means the
@@ -91,7 +95,7 @@ fn tick(
     // Unread count drives the Dock badge — trust the server's count, it's
     // the same query the bell UI uses.
     let unread = resp.unread_count.max(0) as usize;
-    set_dock_badge(unread);
+    set_dock_badge(app, unread);
 
     // Compute the new watermark.
     let max_ts = resp
@@ -130,6 +134,20 @@ fn tick(
                 .notification()
                 .builder()
                 .title(&title)
+                .body(&body)
+                .show();
+        }
+        if fresh.len() > 3 {
+            let extra = fresh.len() - 3;
+            let body = if extra == 1 {
+                "+1 more notification".to_string()
+            } else {
+                format!("+{extra} more notifications")
+            };
+            let _ = app
+                .notification()
+                .builder()
+                .title("privacytracker")
                 .body(&body)
                 .show();
         }
@@ -250,43 +268,51 @@ mod summary_body_tests {
     }
 }
 
-/// Set the Dock tile badge on macOS. No-op elsewhere.
-pub fn set_dock_badge(count: usize) {
+/// Set the Dock tile badge on macOS, dispatched onto the main thread so
+/// AppKit's `NSDockTile` is never mutated from a background watcher thread.
+/// No-op elsewhere.
+pub fn set_dock_badge(app: &AppHandle, count: usize) {
     #[cfg(target_os = "macos")]
     {
-        use objc2::runtime::AnyObject;
-        use objc2::{class, msg_send};
-        use objc2_foundation::NSString;
-
-        // See commands.rs — we reach AppKit through the obj-c runtime
-        // directly so we don't have to chase objc2-app-kit's reshuffled
-        // export paths every dep update. objc2-foundation::NSString stays
-        // a typed import because touch_id.rs uses it the same way and it
-        // hasn't shown the same instability.
-        // SAFETY: -[NSApplication sharedApplication] and -[NSDockTile
-        // setBadgeLabel:] are both runtime-safe; nil clears the badge.
-        unsafe {
-            let cls = class!(NSApplication);
-            let app: *mut AnyObject = msg_send![cls, sharedApplication];
-            if app.is_null() {
-                return;
-            }
-            // NSApplication.dockTile is an NSDockTile * — we just need to
-            // call setBadgeLabel: with an NSString* (or nil to clear).
-            let dock_tile: *mut AnyObject = msg_send![app, dockTile];
-            if dock_tile.is_null() {
-                return;
-            }
-            if count == 0 {
-                let _: () = msg_send![dock_tile, setBadgeLabel: std::ptr::null::<AnyObject>()];
-            } else {
-                let label = NSString::from_str(&count.to_string());
-                let _: () = msg_send![dock_tile, setBadgeLabel: &*label];
-            }
+        if let Err(e) = app.run_on_main_thread(move || set_dock_badge_on_main(count)) {
+            log::warn!("failed to dispatch dock badge update to main thread: {e}");
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = count;
+        let _ = (app, count);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn set_dock_badge_on_main(count: usize) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+
+    // See commands.rs — we reach AppKit through the obj-c runtime
+    // directly so we don't have to chase objc2-app-kit's reshuffled
+    // export paths every dep update. objc2-foundation::NSString stays
+    // a typed import because touch_id.rs uses it the same way and it
+    // hasn't shown the same instability.
+    // SAFETY: Running on the main thread via `AppHandle::run_on_main_thread`.
+    // `-[NSApplication sharedApplication]` and `-[NSDockTile setBadgeLabel:]`
+    // are main-thread AppKit calls; nil clears the badge.
+    unsafe {
+        let cls = class!(NSApplication);
+        let app: *mut AnyObject = msg_send![cls, sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let dock_tile: *mut AnyObject = msg_send![app, dockTile];
+        if dock_tile.is_null() {
+            return;
+        }
+        if count == 0 {
+            let _: () = msg_send![dock_tile, setBadgeLabel: std::ptr::null::<AnyObject>()];
+        } else {
+            let label = NSString::from_str(&count.to_string());
+            let _: () = msg_send![dock_tile, setBadgeLabel: &*label];
+        }
     }
 }

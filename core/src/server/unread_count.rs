@@ -47,7 +47,7 @@ use std::{borrow::Cow, fmt};
 /// every row with nothing to filter: an empty change list, or JSON that
 /// does not parse, which only this count forgives.
 pub(super) fn filtered(conn: &Connection, now: i64, enabled: &[bool; 4]) -> stats::Result<u64> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT change_summary FROM notifications WHERE read=0 AND (not_before IS NULL OR not_before <= ?)",
     )?;
     let mut rows = stmt.query([now])?;

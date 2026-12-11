@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requestBodyErrorResponse } from "@/lib/request-body";
 import {
   clearAllNotifications,
+  getEnabledTypeFilter,
   getNotifications,
   getUnreadCount,
   markAllRead,
@@ -12,8 +13,9 @@ import {
 import { readOptionalBoundedJson } from "../../../lib/security";
 
 export async function GET() {
-  const notifications = getNotifications(30);
-  const unreadCount = getUnreadCount();
+  const enabled = getEnabledTypeFilter();
+  const notifications = getNotifications(30, enabled);
+  const unreadCount = getUnreadCount(enabled);
   return NextResponse.json({ notifications, unreadCount });
 }
 

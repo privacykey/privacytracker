@@ -2768,6 +2768,9 @@
       "system": "System"
     },
     "stale_app_title": "The import this notification came from now points at a different App Store listing.",
+    "stale_badge": "stale",
+    "hidden_unread_footer": "{count} unread hidden by your preferences",
+    "hidden_unread_adjust": "Adjust",
     "time_just_now": "just now",
     "time_minutes_ago": "{count}m ago",
     "time_hours_ago": "{count}h ago",
@@ -2783,7 +2786,8 @@
       "sync_resumed": "App Store sync resumed",
       "sync_lock_cleared": "App Store sync lock cleared",
       "policy_resumed": "Privacy-policy sync resumed",
-      "policy_lock_cleared": "Policy sync lock cleared"
+      "policy_lock_cleared": "Policy sync lock cleared",
+      "parser_fallthrough": "App Store parser warning"
     },
     "sublines": {
       "ai_timeout_default": "An AI call aborted before finishing.",

@@ -195,6 +195,39 @@ function buildPayload(
 }
 
 /**
+ * Extract a single human-readable headline from a stored `change_summary`
+ * column (which is normally a JSON-encoded `ChangeEntry[]`). Falls back to
+ * the raw string when the column isn't a JSON array (e.g. legacy or test
+ * rows).
+ */
+export function summarizeNotificationSummary(raw: string): string {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return raw;
+    }
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof (item as { description?: unknown }).description === "string"
+      ) {
+        const desc = (item as { description: string }).description.trim();
+        if (desc.length > 0) {
+          return desc;
+        }
+      }
+    }
+    if (parsed.length === 0) {
+      return "No details";
+    }
+    return `${parsed.length} change${parsed.length === 1 ? "" : "s"}`;
+  } catch {
+    return raw;
+  }
+}
+
+/**
  * POST a single immediate notification to the configured webhook.
  * No-op when no webhook is configured or frequency != 'immediate'.
  * Failures are swallowed (logged) — webhook failures must not break
@@ -210,11 +243,22 @@ export async function postImmediateWebhook(
   const title = notification.appName
     ? `📱 ${notification.appName}: ${notification.summary}`
     : `📱 ${notification.summary}`;
-  await postWebhook(cfg, title, [notification.summary], [notification]).catch(
-    (err) => {
-      console.warn("[webhook] immediate POST failed:", err);
+  try {
+    const result = await postWebhook(
+      cfg,
+      title,
+      [notification.summary],
+      [notification]
+    );
+    if (!result.ok) {
+      console.warn(
+        "[webhook] immediate POST refused:",
+        result.detail ?? `HTTP ${result.status}`
+      );
     }
-  );
+  } catch (err) {
+    console.warn("[webhook] immediate POST failed:", err);
+  }
 }
 
 /**
@@ -254,7 +298,7 @@ async function postSummaryWhileActive(): Promise<number> {
     .prepare(
       `SELECT app_name, change_summary, created_at
        FROM notifications
-       WHERE created_at >= ?
+       WHERE created_at >= ? AND COALESCE(stale, 0) = 0
        ORDER BY created_at DESC
        LIMIT 50`
     )
@@ -272,20 +316,26 @@ async function postSummaryWhileActive(): Promise<number> {
 
   const notifications: WebhookNotification[] = rows.map((r) => ({
     appName: r.app_name,
-    summary: r.change_summary,
+    summary: summarizeNotificationSummary(r.change_summary),
     createdAt: r.created_at,
   }));
   const title =
     cfg.frequency === "daily_summary"
       ? `🌙 Daily privacytracker summary — ${rows.length} update${rows.length === 1 ? "" : "s"}`
       : `📅 Weekly privacytracker summary — ${rows.length} update${rows.length === 1 ? "" : "s"}`;
-  const lines = rows.map((r) =>
-    r.app_name
-      ? `• ${r.app_name}: ${r.change_summary}`
-      : `• ${r.change_summary}`
+  const lines = notifications.map((n) =>
+    n.appName ? `• ${n.appName}: ${n.summary}` : `• ${n.summary}`
   );
   try {
-    await postWebhook(cfg, title, lines, notifications);
+    const result = await postWebhook(cfg, title, lines, notifications);
+    if (!result.ok) {
+      console.warn(
+        "[webhook] summary POST refused:",
+        result.detail ?? `HTTP ${result.status}`
+      );
+      // Don't bump the cursor — next tick will retry the same window.
+      return 0;
+    }
     setSetting("notification_webhook_last_sent", String(now));
     return rows.length;
   } catch (err) {
