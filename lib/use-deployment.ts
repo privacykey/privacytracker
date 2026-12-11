@@ -20,9 +20,11 @@ import type { DeploymentDiagnostics } from "@/app/components/settings/types";
 export function useDeployment({
   showToast,
   loadBackupSnapshots,
+  enabled = true,
 }: {
   showToast: (msg: string) => void;
   loadBackupSnapshots: () => Promise<void>;
+  enabled?: boolean;
 }) {
   const tDeploy = useTranslations("settings.deployment_diagnostics_card");
 
@@ -191,6 +193,9 @@ export function useDeployment({
   };
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     refreshAdminUnlockState();
     window.addEventListener(ADMIN_TOKEN_CHANGED_EVENT, refreshAdminUnlockState);
     return () =>
@@ -198,12 +203,15 @@ export function useDeployment({
         ADMIN_TOKEN_CHANGED_EVENT,
         refreshAdminUnlockState
       );
-  }, []);
-  // Self-loading on mount, like the other subsystem hooks.
+  }, [enabled]);
+  // Self-loading on mount when the admin section is active.
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     void loadDeploymentDiagnostics();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once effect
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load when enabled
+  }, [enabled]);
 
   return {
     deploymentDiagnostics,
