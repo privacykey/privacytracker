@@ -44,6 +44,7 @@ import {
   type PrimaryGoal,
   parentHidesDependents,
 } from "@/lib/feature-flag-rules";
+import { clearFlagBundleCache } from "../../lib/use-flag-bundle";
 import { useModalFocus } from "../../lib/use-modal-focus";
 
 // ── Combo definition ────────────────────────────────────────────────
@@ -602,6 +603,7 @@ export default function FocusFlagMatrix({
         throw new Error(`HTTP ${res.status}`);
       }
       const body = (await res.json()) as { applied?: number; skipped?: number };
+      clearFlagBundleCache();
       flashToast(
         tMatrix("toast_applied", {
           applied: body.applied ?? 0,

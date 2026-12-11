@@ -49,10 +49,7 @@ pub(super) fn read(conn: &Connection, now: i64) -> Result<Value> {
         &[],
     )
     .is_ok_and(|r| !r.is_empty());
-    let preview = flags::context_from_db(conn)
-        .ok()
-        .and_then(|ctx| flags::resolve_flag("flag.devopts.tasks_preview_default", &ctx).ok())
-        .is_some_and(|v| v == "on");
+    let preview = enabled("flag.devopts.tasks_preview_default");
     let completion: HashMap<&str, bool> = [
         ("view_privacy_map", positive("task_visit.privacy_map_at")?),
         ("open_any_app_detail", positive("task_visit.app_detail_at")?),

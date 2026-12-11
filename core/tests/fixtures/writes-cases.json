@@ -9314,6 +9314,10 @@
    ],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "DELETE FROM feature_flag_overrides WHERE quarantined = 0",
      "params": []
     },
@@ -9334,6 +9338,10 @@
       1789473600000,
       "{\"audience\":\"self\",\"goals\":{},\"aiConfigured\":false}"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     }
    ],
    "rows": {
@@ -9410,7 +9418,15 @@
    ],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "DELETE FROM feature_flag_overrides WHERE quarantined = 0",
+     "params": []
+    },
+    {
+     "sql": "COMMIT",
      "params": []
     }
    ],

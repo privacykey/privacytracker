@@ -25,6 +25,7 @@ import {
 import {
   clearAllOverrides,
   clearSurfaceOverrides,
+  replaceAllOverridesBulk,
   setOverride as storeOverride,
 } from "@/lib/feature-flag-storage";
 import { requestBodyErrorResponse } from "@/lib/request-body";
@@ -85,49 +86,43 @@ export async function POST(request: NextRequest) {
   // signal to use the wipe-then-replay flow rather than a single-key
   // upsert, so callers don't need a separate URL.
   if (Array.isArray(body.flags)) {
-    let applied = 0;
     let skipped = 0;
     const skippedKeys: string[] = [];
-    try {
-      // Wipe first so any flag the user is dropping (`override === null`
-      // in the imported file) really goes back to its computed default.
-      // `clearAllOverrides` only touches non-quarantined rows so the
-      // quarantine table is preserved — same guarantee the standalone
-      // DELETE handler gives.
-      clearAllOverrides();
-
-      for (const row of body.flags) {
-        if (!row || typeof row !== "object") {
-          skipped++;
-          continue;
-        }
-        const key = row.key;
-        const override = row.override;
-
-        // Only persist rows whose `override` is one of the valid string
-        // values. `null` (cleared) and unknown / malformed entries fall
-        // through to the post-wipe default state.
-        if (typeof key !== "string" || !(key in HARD_DEFAULTS)) {
-          skipped++;
-          if (typeof key === "string") {
-            skippedKeys.push(key);
-          }
-          continue;
-        }
-        if (override === null || override === undefined) {
-          // Imported file says "no override" — already covered by the wipe.
-          continue;
-        }
-        if (
-          typeof override !== "string" ||
-          !VALID_VALUES.includes(override as FlagValue)
-        ) {
-          skipped++;
-          continue;
-        }
-        storeOverride(key as FlagKey, override as FlagValue);
-        applied++;
+    const validEntries: Array<readonly [FlagKey, FlagValue]> = [];
+    for (const row of body.flags) {
+      if (!row || typeof row !== "object") {
+        skipped++;
+        continue;
       }
+      const key = row.key;
+      const override = row.override;
+
+      // Only persist rows whose `override` is one of the valid string
+      // values. `null` (cleared) and unknown / malformed entries fall
+      // through to the post-wipe default state.
+      if (typeof key !== "string" || !(key in HARD_DEFAULTS)) {
+        skipped++;
+        if (typeof key === "string") {
+          skippedKeys.push(key);
+        }
+        continue;
+      }
+      if (override === null || override === undefined) {
+        // Imported file says "no override" — already covered by the wipe.
+        continue;
+      }
+      if (
+        typeof override !== "string" ||
+        !VALID_VALUES.includes(override as FlagValue)
+      ) {
+        skipped++;
+        continue;
+      }
+      validEntries.push([key as FlagKey, override as FlagValue]);
+    }
+    try {
+      // Wipe + replay atomically in a single transaction.
+      replaceAllOverridesBulk(validEntries);
     } catch (e) {
       console.error("[/api/feature-flags/overrides POST bulk] failed:", e);
       return NextResponse.json(
@@ -137,7 +132,7 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({
       ok: true,
-      applied,
+      applied: validEntries.length,
       skipped,
       // Truncate so a malformed file with thousands of unknown keys
       // doesn't bloat the response. Callers get the count + a sample.

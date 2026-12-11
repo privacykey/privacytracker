@@ -24,65 +24,50 @@
 
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { fetchFocusShared } from "@/lib/focus-client";
+import { useResolvedFlag } from "@/lib/use-flag-bundle";
 import ScopeExportNote from "./ScopeExportNote";
 
 export default function AuditBundleExport() {
   const t = useTranslations("settings.audit_bundle_export");
   const tFallback = useTranslations("settings.audit_bundle_import");
 
-  // null = still probing, false = flag off (render null), true = render UI.
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const flagAllowed = useResolvedFlag(
+    "flag.settings.admin.export.audit_bundle"
+  );
+  const [workflowAllowed, setWorkflowAllowed] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [recommenderName, setRecommenderName] = useState("");
   const [includeProfile, setIncludeProfile] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Resolve the gate against actual server state. Failing closed (set
-  // to false when both probes fail) keeps the button hidden when we can't
-  // confirm the gate, which matches what the server enforces anyway.
+  // Only probe /api/focus (via the shared focus cache) if the flag itself
+  // didn't already enable the button.
   useEffect(() => {
+    if (flagAllowed === true) {
+      return;
+    }
     let cancelled = false;
-    void (async () => {
-      let flagAllowed = false;
-      let workflowAllowed = false;
-      try {
-        const res = await fetch("/api/feature-flags");
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+    void fetchFocusShared()
+      .then((data) => {
+        if (!cancelled) {
+          setWorkflowAllowed(data?.workflow === "other_handoff");
         }
-        const data = (await res.json()) as {
-          flags: Array<{ key: string; currentValue: string }>;
-        };
-        const row = data.flags.find(
-          (f) => f.key === "flag.settings.admin.export.audit_bundle"
-        );
-        flagAllowed = row?.currentValue === "on";
-      } catch {
-        flagAllowed = false;
-      }
-
-      try {
-        const res = await fetch("/api/focus");
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWorkflowAllowed(false);
         }
-        const data = (await res.json()) as { workflow?: string };
-        workflowAllowed = data.workflow === "other_handoff";
-      } catch {
-        workflowAllowed = false;
-      }
-
-      if (!cancelled) {
-        setEnabled(flagAllowed || workflowAllowed);
-      }
-    })();
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [flagAllowed]);
 
-  if (enabled !== true) {
+  const enabled = flagAllowed === true || workflowAllowed === true;
+
+  if (!enabled) {
     return null;
   }
 
