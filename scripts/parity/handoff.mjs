@@ -10,7 +10,7 @@
  * what is actually exercised is:
  *
  *   - one backend's `-wal` and `-shm`, left as its process exited, opened by
- *     the other (the two bundle different SQLite versions: rusqlite 3.46,
+ *     the other (the two bundle different SQLite versions: rusqlite 3.54,
  *     better-sqlite3 3.53);
  *   - the repairs each one applies when it opens a database (the policy
  *     status repair, the unknown-device backfill, the feature-flag

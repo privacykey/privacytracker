@@ -439,9 +439,9 @@ Fixed by escaping the whole route.
   into the SQL changes which row wins and whether `baselineIsApprox` is set.
 
 **The two backends do not run the same SQLite.** `rusqlite`'s bundled
-amalgamation is 3.46.0; `better-sqlite3`'s is 3.53.2 — seven minor releases
-apart, and `just parity-schema` already prints the TypeScript side's version
-for this reason. That matters here because two behaviours this route leans on
+amalgamation is 3.54.1 (3.46.0 until `rusqlite` 0.41, taken for
+RUSTSEC-2026-0459); `better-sqlite3`'s is 3.53.2, and `just parity-schema`
+already prints the TypeScript side's version for this reason. That matters here because two behaviours this route leans on
 are decided by the query planner rather than by any `ORDER BY`:
 `buildSnapshot`'s type/category order (which becomes the stored
 `snapshot_json` byte order) and the `LIMIT 1` tie-break when several
@@ -5079,7 +5079,7 @@ builds and now also stages the site with `scripts/stage-site.mjs --into
 /app/site` (the same allowlist the desktop bundle stages). `rust` adds a
 toolchain stage (`rust:1.96.1-alpine3.24`, pinned by digest like the Node
 image) that compiles `pt-core` statically for musl with `cargo auditable`,
-and a runtime on `alpine:3.24.2` holding the binary, the staged site, the
+and a runtime on `alpine:3.24.4` holding the binary, the staged site, the
 notices and `tzdata`, and nothing else. `node` is the previous runner stage,
 byte for byte, kept as the rollback until 1.0. The Rust image is 56 MB; the
 Node one is 1.36 GB.
