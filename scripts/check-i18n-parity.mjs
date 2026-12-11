@@ -1,25 +1,10 @@
 #!/usr/bin/env node
 /**
- * Sanity check that locales/*.json are key-for-key with locales/en.json.
+ * Sanity check that locales/*.json are key-for-key AND placeholder/tag-for-tag
+ * with locales/en.json, and catches untranslated English prose pasted verbatim
+ * into non-English bundles.
  *
- * Why this exists:
- *   - next-intl falls back to the source bundle (en.json) for any key
- *     missing from the active locale. That's a sane runtime behaviour
- *     but it means a missing zh key shows English in the zh UI without
- *     any visible warning. This script fails CI when that happens.
- *   - Conversely, a stray zh-only key is dead code — every key in any
- *     translated bundle MUST have a matching key in en.json so the
- *     source-of-truth side knows about it.
- *
- * Run: `node scripts/check-i18n-parity.mjs`
- *      (also wired into `npm run lint:i18n` if you add the script).
- *
- * Output:
- *   - Exit 0 + brief "all parity" summary on success.
- *   - Exit 1 with a sorted list of missing/extra keys per locale.
- *
- * The list is sorted by namespace path so the diff reads naturally —
- * grouped by surface, not by hash order.
+ * Run: `node scripts/check-i18n-parity.mjs` (`pnpm lint:i18n`).
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -29,20 +14,128 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const localesDir = join(__dirname, "..", "locales");
 
-/** Recursively flatten a nested object into dotted keys. */
-function flatten(obj, prefix = "") {
-  const out = new Set();
+/** Recursively flatten a nested object into a Map of dotted key -> value. */
+function flatten(obj, prefix = "", out = new Map()) {
   for (const [k, v] of Object.entries(obj)) {
     const path = prefix ? `${prefix}.${k}` : k;
     if (v !== null && typeof v === "object" && !Array.isArray(v)) {
-      for (const child of flatten(v, path)) {
-        out.add(child);
-      }
+      flatten(v, path, out);
     } else {
-      out.add(path);
+      out.set(path, v);
     }
   }
   return out;
+}
+
+/**
+ * Parse ICU MessageFormat strings recursively and return all argument variable
+ * names (`{var}` and `{var, plural|select|..., ...}`), properly distinguishing
+ * plural/select branch bodies (`=1 {once}`) from real placeholders.
+ */
+function extractPlaceholders(msg, vars = new Set()) {
+  if (typeof msg !== "string") {
+    return vars;
+  }
+  let i = 0;
+  const len = msg.length;
+  while (i < len) {
+    if (msg[i] === "'" && msg[i + 1] === "'") {
+      i += 2;
+      continue;
+    }
+    if (msg[i] !== "{") {
+      i++;
+      continue;
+    }
+    // Find matching closing brace for this ICU argument.
+    let depth = 1;
+    let j = i + 1;
+    while (j < len && depth > 0) {
+      if (msg[j] === "{") {
+        depth++;
+      } else if (msg[j] === "}") {
+        depth--;
+      }
+      j++;
+    }
+    const inner = msg.slice(i + 1, j - 1);
+    const commaIdx = inner.indexOf(",");
+    if (commaIdx === -1) {
+      const name = inner.trim();
+      if (/^[a-zA-Z0-9_]+$/.test(name)) {
+        vars.add(name);
+      }
+    } else {
+      const name = inner.slice(0, commaIdx).trim();
+      if (/^[a-zA-Z0-9_]+$/.test(name)) {
+        vars.add(name);
+      }
+      const rest = inner.slice(commaIdx + 1);
+      const secondComma = rest.indexOf(",");
+      const kind = (
+        secondComma === -1 ? rest : rest.slice(0, secondComma)
+      ).trim();
+      if (
+        secondComma !== -1 &&
+        (kind === "plural" || kind === "select" || kind === "selectordinal")
+      ) {
+        // Walk each `selector {body}` branch and recurse on `body`.
+        const branches = rest.slice(secondComma + 1);
+        let b = 0;
+        while (b < branches.length) {
+          const open = branches.indexOf("{", b);
+          if (open === -1) {
+            break;
+          }
+          let bDepth = 1;
+          let k = open + 1;
+          while (k < branches.length && bDepth > 0) {
+            if (branches[k] === "{") {
+              bDepth++;
+            } else if (branches[k] === "}") {
+              bDepth--;
+            }
+            k++;
+          }
+          extractPlaceholders(branches.slice(open + 1, k - 1), vars);
+          b = k;
+        }
+      }
+    }
+    i = j;
+  }
+  return vars;
+}
+
+/** Extract rich-text tag names (e.g. `<strong>`, `<link>`, `<code>`). */
+function extractTags(msg) {
+  const tags = new Set();
+  if (typeof msg !== "string") {
+    return tags;
+  }
+  for (const m of msg.matchAll(/<([a-zA-Z][a-zA-Z0-9_-]*)(?:\s[^>]*)?>/g)) {
+    tags.add(m[1]);
+  }
+  return tags;
+}
+
+/**
+ * Heuristic detector for multi-word English prose copied verbatim into a
+ * non-English locale (4+ ASCII alphabetic words after stripping placeholders
+ * and tags). Short technical labels ("App Store", "Base URL", "Microsoft Teams")
+ * and model names ("Anthropic Claude Sonnet 4.6") don't trip it.
+ */
+function looksLikeUntranslatedSentence(enVal, targetVal) {
+  if (typeof enVal !== "string" || enVal !== targetVal) {
+    return false;
+  }
+  const stripped = enVal
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\{[^}]*\}/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .trim();
+  const words = stripped.match(/[A-Za-z]{2,}/g) ?? [];
+  return words.length >= 5;
 }
 
 /** Read + flatten a locale bundle, throwing a useful error on bad JSON. */
@@ -69,23 +162,59 @@ if (!localeFiles.includes("en.json")) {
   process.exit(2);
 }
 
-const enKeys = loadLocale("en.json");
+const enMap = loadLocale("en.json");
 const targets = localeFiles.filter((f) => f !== "en.json");
 
 let problems = 0;
 
 for (const file of targets) {
-  const langKeys = loadLocale(file);
+  const langMap = loadLocale(file);
 
-  const missing = [...enKeys].filter((k) => !langKeys.has(k)).sort();
-  const extra = [...langKeys].filter((k) => !enKeys.has(k)).sort();
+  const missing = [...enMap.keys()].filter((k) => !langMap.has(k)).sort();
+  const extra = [...langMap.keys()].filter((k) => !enMap.has(k)).sort();
+  const placeholderMismatches = [];
+  const tagMismatches = [];
+  const untranslated = [];
 
-  if (missing.length === 0 && extra.length === 0) {
-    console.log(`✓ ${file} — ${enKeys.size} keys, parity with en.json`);
+  for (const [key, enVal] of enMap.entries()) {
+    if (!langMap.has(key)) {
+      continue;
+    }
+    const langVal = langMap.get(key);
+    const enVars = extractPlaceholders(enVal);
+    const langVars = extractPlaceholders(langVal);
+    const missingVars = [...enVars].filter((v) => !langVars.has(v)).sort();
+    const extraVars = [...langVars].filter((v) => !enVars.has(v)).sort();
+    if (missingVars.length > 0 || extraVars.length > 0) {
+      placeholderMismatches.push({ key, missingVars, extraVars });
+    }
+
+    const enTags = extractTags(enVal);
+    const langTags = extractTags(langVal);
+    const missingTags = [...enTags].filter((t) => !langTags.has(t)).sort();
+    const extraTags = [...langTags].filter((t) => !enTags.has(t)).sort();
+    if (missingTags.length > 0 || extraTags.length > 0) {
+      tagMismatches.push({ key, missingTags, extraTags });
+    }
+
+    if (looksLikeUntranslatedSentence(enVal, langVal)) {
+      untranslated.push(key);
+    }
+  }
+
+  const issueCount =
+    missing.length +
+    extra.length +
+    placeholderMismatches.length +
+    tagMismatches.length +
+    untranslated.length;
+
+  if (issueCount === 0) {
+    console.log(`✓ ${file} — ${enMap.size} keys, parity with en.json`);
     continue;
   }
 
-  problems += missing.length + extra.length;
+  problems += issueCount;
   console.log(`\n✗ ${file} — out of parity`);
   if (missing.length > 0) {
     console.log(
@@ -103,15 +232,41 @@ for (const file of targets) {
       console.log(`    + ${k}`);
     }
   }
+  if (placeholderMismatches.length > 0) {
+    console.log(
+      `  ${placeholderMismatches.length} ICU placeholder mismatch(es):`
+    );
+    for (const m of placeholderMismatches) {
+      console.log(
+        `    ~ ${m.key} (missing: [${m.missingVars.join(", ")}], extra: [${m.extraVars.join(", ")}])`
+      );
+    }
+  }
+  if (tagMismatches.length > 0) {
+    console.log(`  ${tagMismatches.length} rich-text tag mismatch(es):`);
+    for (const m of tagMismatches) {
+      console.log(
+        `    ~ ${m.key} (missing: [${m.missingTags.join(", ")}], extra: [${m.extraTags.join(", ")}])`
+      );
+    }
+  }
+  if (untranslated.length > 0) {
+    console.log(
+      `  ${untranslated.length} likely untranslated English sentence(s):`
+    );
+    for (const k of untranslated.sort()) {
+      console.log(`    ! ${k}`);
+    }
+  }
 }
 
 if (problems > 0) {
   console.log(
-    `\nFound ${problems} parity issue(s). Crowdin's "all approved" pull would silently leave the gaps in place — fix or delete the rogue keys before merging.`
+    `\nFound ${problems} parity issue(s). Fix or delete the affected keys before merging.`
   );
   process.exit(1);
 }
 
 console.log(
-  `\nAll ${targets.length} target locale(s) at parity with en.json (${enKeys.size} keys each).`
+  `\nAll ${targets.length} target locale(s) at parity with en.json (${enMap.size} keys each).`
 );
