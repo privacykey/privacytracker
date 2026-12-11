@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -37,7 +38,10 @@ import ExportDataSection from "./settings/ExportDataSection";
 import ImportHistoryLinkCard from "./settings/ImportHistoryLinkCard";
 import ImportHistorySection from "./settings/ImportHistorySection";
 import LanguageSection from "./settings/LanguageSection";
-import NotificationPrefsSection from "./settings/NotificationPrefsSection";
+import NotificationPrefsSection, {
+  type WebhookFormat,
+  type WebhookFrequency,
+} from "./settings/NotificationPrefsSection";
 import PolicyAlertsSection from "./settings/PolicyAlertsSection";
 import PolicyScrapeKillSwitchSection from "./settings/PolicyScrapeKillSwitchSection";
 import PolicyScrapeThrottleSection from "./settings/PolicyScrapeThrottleSection";
@@ -91,6 +95,11 @@ import AccessibilityProfileEditor from "./AccessibilityProfileEditor";
 // other consumer (e.g. the welcome splash) but Settings no longer
 // needs them.
 import PrivacyProfileEditor from "./PrivacyProfileEditor";
+
+// Loaded lazily so web builds never bundle desktop-only Tauri controls.
+const DesktopAppSection = dynamic(() => import("./DesktopAppSection"), {
+  ssr: false,
+});
 
 type BulkPhaseT = (key: string) => string;
 
@@ -370,6 +379,16 @@ export default function SettingsView({
   // "Retry queue now" control + per-row retry countdowns without each row
   // re-polling its own status.
   const importQueue = useImportQueue();
+  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(
+    null
+  );
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookUrlSet, setWebhookUrlSet] = useState(false);
+  const [webhookFormat, setWebhookFormat] = useState<WebhookFormat>("generic");
+  const [webhookFrequency, setWebhookFrequency] =
+    useState<WebhookFrequency>("immediate");
+  const [quietHoursStart, setQuietHoursStart] = useState("");
+  const [quietHoursEnd, setQuietHoursEnd] = useState("");
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [schedule, setSchedule] = useState<Schedule>("manual");
   // APG keyboard contract for the sync-schedule radiogroup: one tab
@@ -498,7 +517,7 @@ export default function SettingsView({
     handleRestoreFileChosen,
     handleRestoreConfirm,
     restoreModalRef,
-  } = useBackup({ showToast });
+  } = useBackup({ showToast, enabled: showGroup("admin") });
 
   // Deployment diagnostics + session admin token live in
   // lib/use-deployment.ts; the unlock flow re-pulls the backup list
@@ -517,7 +536,11 @@ export default function SettingsView({
     saveSessionAdminToken,
     clearSessionAdminToken,
     copyDeploymentSupportBundle,
-  } = useDeployment({ showToast, loadBackupSnapshots });
+  } = useDeployment({
+    showToast,
+    loadBackupSnapshots,
+    enabled: showGroup("admin"),
+  });
 
   // Privacy + accessibility profiles — state, auto-saves, undo stack
   // and loaders live in lib/use-profiles.ts.
@@ -534,12 +557,11 @@ export default function SettingsView({
     savedA11yProfile,
     privacyProfileAutoSave,
     runPrivacyProfileSave,
-    privacyProfileSaveTimer,
     schedulePrivacyProfileSave,
     a11yProfileAutoSave,
     runA11yProfileSave,
     scheduleA11yProfileSave,
-  } = useProfiles({ router });
+  } = useProfiles({ router, enabled: showGroup("you") });
 
   // Wayback bulk import — run/stream state, controls, purge flow and
   // the show-imported toggle all live in lib/use-wayback.ts.
@@ -568,7 +590,7 @@ export default function SettingsView({
     waybackToggleAutoSave,
     saveWaybackShowImported,
     waybackRemoveModalRef,
-  } = useWayback({ showToast, taskCenter });
+  } = useWayback({ showToast, taskCenter, enabled: showGroup("admin") });
 
   // Import History — list, filters, queue drain, retries, change-match
   // and the two delete flows. `deleteTarget` comes back out because the
@@ -594,10 +616,17 @@ export default function SettingsView({
   } = ih;
 
   const loadStatus = async () => {
-    const res = await fetch("/api/sync/status");
-    const data = await res.json();
-    setStatus(data);
-    setSchedule(data.schedule ?? "manual");
+    try {
+      const res = await fetch("/api/sync/status");
+      if (!res.ok) {
+        return;
+      }
+      const data = await res.json();
+      setStatus(data);
+      setSchedule(data.schedule ?? "manual");
+    } catch (error) {
+      console.warn("[settings] loadStatus failed:", error);
+    }
   };
 
   // The legacy `handleSaveBackupSnapshotSettings` writer is gone —
@@ -605,86 +634,102 @@ export default function SettingsView({
   // `saveBackupSnapshots` defined later in this component.
 
   const loadSettings = async () => {
-    const res = await fetch("/api/settings");
-    const data = await res.json();
-    const provider = normalizeAiProvider(data.ai_provider ?? "disabled");
-    // The API masks the raw key as "__SET__" — we never round-trip the real
-    // key through the browser. When the user leaves the input alone, we
-    // submit "__SET__" back, which the server ignores (keeping the key
-    // intact). Typing a new value overrides it.
-    const maskedKey =
-      data.ai_api_key === "__SET__" ? "__SET__" : (data.ai_api_key ?? "");
-    const nextAi: StoredAiSettings = {
-      provider,
-      apiKey: maskedKey,
-      baseUrl:
-        provider === "disabled"
-          ? ""
-          : (data.ai_base_url ?? "") || resolveDefaultBaseUrl(provider),
-      model:
-        provider === "disabled"
-          ? ""
-          : (data.ai_model ?? "") || resolveDefaultModel(provider),
-      summarizeOnImport: data.ai_summarize_on_import === "true",
-      debugLogging: data.ai_debug_logging === "true",
-      timeoutDirectMs: String(data.ai_timeout_direct_ms ?? ""),
-      timeoutChunkMs: String(data.ai_timeout_chunk_ms ?? ""),
-      timeoutMergeMs: String(data.ai_timeout_merge_ms ?? ""),
-    };
+    try {
+      const res = await fetch("/api/settings");
+      if (!res.ok) {
+        setSettingsLoadError(tSettings("load_failed", { status: res.status }));
+        return;
+      }
+      const data = await res.json();
+      setSettingsLoadError(null);
+      const provider = normalizeAiProvider(data.ai_provider ?? "disabled");
+      const maskedKey =
+        data.ai_api_key === "__SET__" ? "__SET__" : (data.ai_api_key ?? "");
+      const nextAi: StoredAiSettings = {
+        provider,
+        apiKey: maskedKey,
+        baseUrl:
+          provider === "disabled"
+            ? ""
+            : (data.ai_base_url ?? "") || resolveDefaultBaseUrl(provider),
+        model:
+          provider === "disabled"
+            ? ""
+            : (data.ai_model ?? "") || resolveDefaultModel(provider),
+        summarizeOnImport: data.ai_summarize_on_import === "true",
+        debugLogging: data.ai_debug_logging === "true",
+        timeoutDirectMs: String(data.ai_timeout_direct_ms ?? ""),
+        timeoutChunkMs: String(data.ai_timeout_chunk_ms ?? ""),
+        timeoutMergeMs: String(data.ai_timeout_merge_ms ?? ""),
+      };
 
-    hydrate(nextAi);
+      hydrate(nextAi);
 
-    // Hydrate the policy-diff alert window. Server default is "90"; keep
-    // the input in sync even when the API returns a different stored value.
-    const rawAlert = String(data.policy_diff_alert_days ?? "90");
-    const parsedAlert = Number.parseInt(rawAlert, 10);
-    setPolicyDiffAlertDays(
-      Number.isFinite(parsedAlert) && parsedAlert >= 0
-        ? String(parsedAlert)
-        : "90"
-    );
+      const rawAlert = String(data.policy_diff_alert_days ?? "90");
+      const parsedAlert = Number.parseInt(rawAlert, 10);
+      setPolicyDiffAlertDays(
+        Number.isFinite(parsedAlert) && parsedAlert >= 0
+          ? String(parsedAlert)
+          : "90"
+      );
 
-    // Hydrate the scrape-throttle controls. The backend emits the enabled
-    // flag as a boolean (not a string), and the minutes as a stringified
-    // integer. Fall back to the defaults (enabled, 60) whenever either is
-    // missing so a fresh install lands in a sensible place.
-    const enabledRaw = data.policy_scrape_throttle_enabled;
-    setScrapeThrottleEnabled(enabledRaw === undefined ? true : !!enabledRaw);
-    const rawMinutes = String(data.policy_scrape_throttle_minutes ?? "60");
-    const parsedMinutes = Number.parseInt(rawMinutes, 10);
-    setScrapeThrottleMinutes(
-      Number.isFinite(parsedMinutes) && parsedMinutes >= 0
-        ? String(parsedMinutes)
-        : "60"
-    );
-    // Hydrate the global "disable policy scraping" kill-switch. Defaults
-    // to false (scraping enabled) so existing installs continue working.
-    const disabledRaw = data.policy_scrape_disabled;
-    setScrapeDisabled(disabledRaw === undefined ? false : !!disabledRaw);
+      const enabledRaw = data.policy_scrape_throttle_enabled;
+      setScrapeThrottleEnabled(enabledRaw === undefined ? true : !!enabledRaw);
+      const rawMinutes = String(data.policy_scrape_throttle_minutes ?? "60");
+      const parsedMinutes = Number.parseInt(rawMinutes, 10);
+      setScrapeThrottleMinutes(
+        Number.isFinite(parsedMinutes) && parsedMinutes >= 0
+          ? String(parsedMinutes)
+          : "60"
+      );
+      const disabledRaw = data.policy_scrape_disabled;
+      setScrapeDisabled(disabledRaw === undefined ? false : !!disabledRaw);
 
-    const nextCountry = normalizeCountry(data.app_country ?? DEFAULT_COUNTRY);
-    setCountry(nextCountry);
-    setSavedCountry(nextCountry);
+      const nextCountry = normalizeCountry(data.app_country ?? DEFAULT_COUNTRY);
+      setCountry(nextCountry);
+      setSavedCountry(nextCountry);
 
-    // Hydrate the Wayback "show imported history" toggle. Defaults to `true`
-    // when the setting is missing so installations that predate the feature
-    // still see imported rows after a bulk run.
-    const rawShow = data.wayback_show_imported;
-    const nextShow = rawShow === undefined ? true : !!rawShow;
-    hydrateShowImported(nextShow);
+      const rawShow = data.wayback_show_imported;
+      const nextShow = rawShow === undefined ? true : !!rawShow;
+      hydrateShowImported(nextShow);
 
-    // Hydrate the accessibility-labels UI toggle. Defaults to `true` so the
-    // feature is discoverable on first run; users can still opt out here.
-    const rawAccess = data.track_accessibility_labels;
-    const nextAccess = rawAccess === undefined ? true : !!rawAccess;
-    setTrackAccessibility(nextAccess);
-    setSavedTrackAccessibility(nextAccess);
+      const rawAccess = data.track_accessibility_labels;
+      const nextAccess = rawAccess === undefined ? true : !!rawAccess;
+      setTrackAccessibility(nextAccess);
+      setSavedTrackAccessibility(nextAccess);
 
-    // Review-queue progress bar toggle.
-    const rawQueueBar = data.queue_show_progress_bar;
-    const nextQueueBar = rawQueueBar === undefined ? true : !!rawQueueBar;
-    setQueueShowProgressBar(nextQueueBar);
-    setSavedQueueShowProgressBar(nextQueueBar);
+      const rawQueueBar = data.queue_show_progress_bar;
+      const nextQueueBar = rawQueueBar === undefined ? true : !!rawQueueBar;
+      setQueueShowProgressBar(nextQueueBar);
+      setSavedQueueShowProgressBar(nextQueueBar);
+
+      // Hydrate webhook + quiet-hours controls.
+      setWebhookUrl(String(data.notification_webhook_url ?? ""));
+      setWebhookUrlSet(Boolean(data.notification_webhook_url_set));
+      const fmt = String(data.notification_webhook_format ?? "generic");
+      if (
+        fmt === "slack" ||
+        fmt === "discord" ||
+        fmt === "teams" ||
+        fmt === "generic"
+      ) {
+        setWebhookFormat(fmt);
+      }
+      const freq = String(data.notification_webhook_frequency ?? "immediate");
+      if (
+        freq === "immediate" ||
+        freq === "daily_summary" ||
+        freq === "weekly_summary" ||
+        freq === "off"
+      ) {
+        setWebhookFrequency(freq);
+      }
+      setQuietHoursStart(String(data.notification_quiet_hours_start ?? ""));
+      setQuietHoursEnd(String(data.notification_quiet_hours_end ?? ""));
+    } catch (error) {
+      console.warn("[settings] loadSettings failed:", error);
+      setSettingsLoadError(tSettings("load_failed_network"));
+    }
   };
 
   // AI Summaries — provider form, connection test, model discovery,
@@ -792,41 +837,70 @@ export default function SettingsView({
    * experience is "click click click → one toast" rather than
    * three cascading toasts and three round-trips.
    */
+  const webhookAutoSave = useSettingsAutoSave<{
+    url: string;
+    format: WebhookFormat;
+    frequency: WebhookFrequency;
+  }>({
+    endpoint: "/api/settings",
+    buildBody: ({ url, format, frequency }) => ({
+      notification_webhook_url: url,
+      notification_webhook_format: format,
+      notification_webhook_frequency: frequency,
+    }),
+    successMessage: tNotifPrefsCard("webhook_toast_saved"),
+    taskLabel: tNotifPrefsCard("webhook_task_label_saved"),
+    onSaved: () => {
+      void loadSettings();
+    },
+  });
+
+  const quietHoursAutoSave = useSettingsAutoSave<{
+    start: string;
+    end: string;
+  }>({
+    endpoint: "/api/settings",
+    buildBody: ({ start, end }) => ({
+      notification_quiet_hours_start: start,
+      notification_quiet_hours_end: end,
+    }),
+    successMessage: tNotifPrefsCard("quiet_hours_toast_saved"),
+    taskLabel: tNotifPrefsCard("quiet_hours_task_label_saved"),
+  });
+
   const notificationPrefsSaveTimer = useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
+  const pendingNotifPrefsRef = useRef<NotificationPrefs | null>(null);
   const scheduleNotificationPrefsSave = useCallback(
     (next: NotificationPrefs) => {
+      pendingNotifPrefsRef.current = next;
       if (notificationPrefsSaveTimer.current) {
         clearTimeout(notificationPrefsSaveTimer.current);
       }
       notificationPrefsSaveTimer.current = setTimeout(() => {
         notificationPrefsSaveTimer.current = null;
+        pendingNotifPrefsRef.current = null;
         void notificationPrefsAutoSave.save(next);
       }, 400);
     },
     [notificationPrefsAutoSave]
   );
-  // Cancel any pending save on unmount so we don't fire after the
-  // component is gone.
+  // Flush any pending debounced save on unmount with keepalive so navigating
+  // immediately after toggling a switch never drops the write.
   useEffect(
     () => () => {
       if (notificationPrefsSaveTimer.current) {
         clearTimeout(notificationPrefsSaveTimer.current);
         notificationPrefsSaveTimer.current = null;
+        const pending = pendingNotifPrefsRef.current;
+        pendingNotifPrefsRef.current = null;
+        if (pending) {
+          void notificationPrefsAutoSave.save(pending, { keepalive: true });
+        }
       }
     },
-    []
-  );
-
-  useEffect(
-    () => () => {
-      if (privacyProfileSaveTimer.current) {
-        clearTimeout(privacyProfileSaveTimer.current);
-        privacyProfileSaveTimer.current = null;
-      }
-    },
-    []
+    [notificationPrefsAutoSave]
   );
 
   // ───────────────────────────────────────────────────────────────────
@@ -976,15 +1050,22 @@ export default function SettingsView({
   // ── Change-match / re-add inline widget ────────────────────────────────
 
   useEffect(() => {
-    void Promise.all([
-      loadStatus(),
-      loadSettings(),
-      loadImports(),
-      loadPreferences(),
-      loadNotificationPrefs(),
-    ]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once effect
-  }, []);
+    const loads: Promise<unknown>[] = [loadPreferences()];
+    if (showGroup("sync")) {
+      loads.push(loadStatus());
+    }
+    if (viewMode !== "import-history") {
+      loads.push(loadSettings());
+    }
+    if (viewMode === "import-history" || showGroup("admin")) {
+      loads.push(loadImports());
+    }
+    if (showGroup("you")) {
+      loads.push(loadNotificationPrefs());
+    }
+    void Promise.all(loads);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- route-scoped mount loader
+  }, [viewMode]);
 
   // Auto-open the Developer Options → Advanced accordion when the page is
   // loaded with the #ai-timeouts hash. NotificationBell routes users here
@@ -1504,39 +1585,42 @@ export default function SettingsView({
         {viewMode !== "import-history" && <SettingsSidebar />}
 
         <div className="settings-content">
+          {settingsLoadError && (
+            <div
+              className="settings-section"
+              role="alert"
+              style={{
+                borderColor: "var(--danger, #e53e3e)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <span>{settingsLoadError}</span>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => void loadSettings()}
+                type="button"
+              >
+                {tSettings("load_retry")}
+              </button>
+            </div>
+          )}
           {showGroup("you") && (
             <>
               {/* Round 3 PR 3: server-rendered Your Focus card sits at the top of
           Settings. Mounts before the "You" heading so it reads as the
-          primary control. The legacy intent picker below stays in place
-          during PR 3 (existing behaviour preserved); PR 5 removes it. */}
+          primary control. */}
               {settingsFocusPickerOn && focusCard}
-              {desktopAppSectionOn && (
-                <div
-                  className="settings-section"
-                  id="desktop-app"
-                  style={{
-                    background: "rgba(99, 102, 241, 0.06)",
-                    border: "1px dashed rgba(99, 102, 241, 0.35)",
-                  }}
-                >
-                  <h2 className="settings-section-title">
-                    {tSections("desktop_app")}
-                  </h2>
-                  <p className="settings-section-subtitle">
-                    {tSub("desktop_app")}
-                  </p>
-                </div>
-              )}
-              {/* Date format picker — gated by `flag.settings.date_format.user_preference`.
-          The value lives in `app_settings.date_format` (one of 'auto' / 'dmy' /
-          'mdy' / 'iso') and feeds the shared `formatDate(ms, mode)` helper that
-          every dashboard surface (changelog rows, app detail timestamps, focus
-          card "updated at", etc.) calls into. Live-applies via
-          `broadcastDateFormat()` so changes show across mounted hooks without a
-          reload. */}
+              {desktopAppSectionOn && <DesktopAppSection />}
+              {/* Date format picker — gated by `flag.settings.date_format.user_preference`. */}
               {settingsDateFormatPrefOn && (
                 <div className="settings-section" id="date-format">
+                  <h2 className="settings-section-title">
+                    {tSections("date_format")}
+                  </h2>
                   <DateFormatPicker />
                 </div>
               )}
@@ -1807,6 +1891,27 @@ export default function SettingsView({
               {settingsNotificationsPrefsOn && (
                 <NotificationPrefsSection
                   autosaveLogToTaskCenter={autosaveLogToTaskCenter}
+                  delivery={{
+                    webhookUrl,
+                    setWebhookUrl,
+                    webhookUrlSet,
+                    webhookFormat,
+                    setWebhookFormat,
+                    webhookFrequency,
+                    setWebhookFrequency,
+                    savingWebhook: webhookAutoSave.saving,
+                    onSaveWebhook: async (next) => {
+                      await webhookAutoSave.save(next);
+                    },
+                    quietHoursStart,
+                    setQuietHoursStart,
+                    quietHoursEnd,
+                    setQuietHoursEnd,
+                    savingQuietHours: quietHoursAutoSave.saving,
+                    onSaveQuietHours: async (start, end) => {
+                      await quietHoursAutoSave.save({ start, end });
+                    },
+                  }}
                   notificationPrefs={notificationPrefs}
                   notificationPrefsAutoSave={notificationPrefsAutoSave}
                   onAutosaveLogToggle={onAutosaveLogToggle}

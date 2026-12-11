@@ -78,7 +78,6 @@ const AGE_BAND_KEYS: [&str; 5] = ["under_9", "9_12", "13_15", "16_17", "18_plus"
 const SUPPORTED_LOCALES: [&str; 2] = ["en", "zh"];
 const FLAG_VALUES: [&str; 3] = ["on", "off", "collapsed"];
 const AI_PROVIDERS: [&str; 4] = ["disabled", "openai", "anthropic", "custom"];
-const AI_TIMEOUT_PHASES: [&str; 3] = ["direct", "chunk", "merge"];
 const AI_TIMEOUT_MIN_MS: f64 = 10_000.0;
 const AI_TIMEOUT_MAX_MS: f64 = 900_000.0;
 const MASKED_SECRET_VALUE: &str = "__SET__";
@@ -1628,6 +1627,7 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
                 return Ok(Err(bad($msg)))
             };
         }
+        let mut pending: Vec<(&'static str, String)> = Vec::new();
         if let Some(v) = prop(&body, "sync_schedule") {
             let Some(s) = v
                 .as_str()
@@ -1635,10 +1635,10 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             else {
                 refuse!("Invalid schedule");
             };
-            cx.set("sync_schedule", s)?;
+            pending.push(("sync_schedule", s.to_string()));
         }
         if let Some(v) = prop(&body, "app_country") {
-            cx.set("app_country", &normalize_country(v.as_str()))?;
+            pending.push(("app_country", normalize_country(v.as_str())));
         }
         if let Some(v) = prop(&body, "ai_provider") {
             let Some(s) = v.as_str().filter(|s| AI_PROVIDERS.contains(s)) else {
@@ -1646,9 +1646,9 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             };
             let provider = normalize_ai_provider(s);
             let previous = normalize_ai_provider(&cx.get("ai_provider", "disabled"));
-            cx.set("ai_provider", provider)?;
+            pending.push(("ai_provider", provider.to_string()));
             if provider != previous {
-                cx.set("ai_api_key", "")?;
+                pending.push(("ai_api_key", String::new()));
             }
         }
         if let Some(v) = prop(&body, "ai_api_key") {
@@ -1657,17 +1657,17 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
                 if js_length(&raw) > 512 {
                     refuse!("API key too long");
                 }
-                cx.set("ai_api_key", js_trim(&raw))?;
+                pending.push(("ai_api_key", js_trim(&raw).to_string()));
             }
         }
         if let Some(v) = prop(&body, "ai_base_url") {
             let raw = js_trim(&string_or(v, "")).to_string();
             if raw.is_empty() {
-                cx.set("ai_base_url", "")?;
+                pending.push(("ai_base_url", String::new()));
             } else {
                 match outbound::validate_with(&raw, &[], 512, true) {
                     Err(e) => refuse!(&format!("Invalid ai_base_url: {}", e.detail)),
-                    Ok(url) => cx.set("ai_base_url", url.as_str())?,
+                    Ok(url) => pending.push(("ai_base_url", url.as_str().to_string())),
                 }
             }
         }
@@ -1676,18 +1676,22 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             if js_length(&raw) > 200 {
                 refuse!("ai_model too long");
             }
-            cx.set("ai_model", &raw)?;
+            pending.push(("ai_model", raw));
         }
         for key in ["ai_summarize_on_import", "ai_debug_logging"] {
             if let Some(v) = prop(&body, key) {
-                cx.set(key, if truthy(v) { "true" } else { "false" })?;
+                pending.push((key, if truthy(v) { "true" } else { "false" }.to_string()));
             }
         }
-        for phase in AI_TIMEOUT_PHASES {
-            let key = format!("ai_timeout_{phase}_ms");
-            let Some(v) = prop(&body, &key) else { continue };
+        for (phase, key) in [
+            ("direct", "ai_timeout_direct_ms"),
+            ("chunk", "ai_timeout_chunk_ms"),
+            ("merge", "ai_timeout_merge_ms"),
+        ] {
+            let _ = phase;
+            let Some(v) = prop(&body, key) else { continue };
             if v.is_null() || v.as_str() == Some("") {
-                cx.set(&key, "")?;
+                pending.push((key, String::new()));
                 continue;
             }
             let parsed = js_to_number(v);
@@ -1697,14 +1701,14 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
                     AI_TIMEOUT_MIN_MS as i64, AI_TIMEOUT_MAX_MS as i64
                 ));
             }
-            cx.set(&key, &floored(parsed))?;
+            pending.push((key, floored(parsed)));
         }
         if let Some(v) = prop(&body, "policy_diff_alert_days") {
             let raw = js_to_number(v);
             if !raw.is_finite() || !(0.0..=3650.0).contains(&raw) {
                 refuse!("policy_diff_alert_days must be 0–3650");
             }
-            cx.set("policy_diff_alert_days", &floored(raw))?;
+            pending.push(("policy_diff_alert_days", floored(raw)));
         }
         for key in [
             "policy_scrape_throttle_enabled",
@@ -1714,18 +1718,18 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             "queue_show_progress_bar",
         ] {
             if let Some(v) = prop(&body, key) {
-                cx.set(key, if truthy(v) { "true" } else { "false" })?;
+                pending.push((key, if truthy(v) { "true" } else { "false" }.to_string()));
             }
         }
         if let Some(v) = prop(&body, "cfgutil_imported_at") {
             if v.is_null() || v.as_str() == Some("") {
-                cx.set("cfgutil_imported_at", "")?;
+                pending.push(("cfgutil_imported_at", String::new()));
             } else {
                 let parsed = js_to_number(v);
                 if !parsed.is_finite() || parsed < 0.0 || parsed > (cx.now + 60_000) as f64 {
                     refuse!("cfgutil_imported_at must be a recent epoch ms timestamp or empty");
                 }
-                cx.set("cfgutil_imported_at", &floored(parsed))?;
+                pending.push(("cfgutil_imported_at", floored(parsed)));
             }
         }
         if let Some(v) = prop(&body, "policy_scrape_throttle_minutes") {
@@ -1733,7 +1737,7 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             if !raw.is_finite() || !(0.0..=10_080.0).contains(&raw) {
                 refuse!("policy_scrape_throttle_minutes must be 0–10080");
             }
-            cx.set("policy_scrape_throttle_minutes", &floored(raw))?;
+            pending.push(("policy_scrape_throttle_minutes", floored(raw)));
         }
         if let Some(v) = prop(&body, "notification_webhook_url") {
             let raw = js_trim(&string_or(v, "")).to_string();
@@ -1741,11 +1745,11 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             if is_masked_webhook_round_trip(&raw, &stored) {
                 // A masked value came back untouched: keep the real URL.
             } else if raw.is_empty() {
-                cx.set("notification_webhook_url", "")?;
+                pending.push(("notification_webhook_url", String::new()));
             } else {
                 match outbound::validate_with(&raw, &[], 512, false) {
                     Err(e) => refuse!(&format!("Invalid notification_webhook_url: {}", e.detail)),
-                    Ok(url) => cx.set("notification_webhook_url", url.as_str())?,
+                    Ok(url) => pending.push(("notification_webhook_url", url.as_str().to_string())),
                 }
             }
         }
@@ -1756,14 +1760,14 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
                     "notification_webhook_format must be one of: slack, discord, teams, generic"
                 );
             }
-            cx.set("notification_webhook_format", &raw)?;
+            pending.push(("notification_webhook_format", raw));
         }
         if let Some(v) = prop(&body, "notification_webhook_frequency") {
             let raw = string_or(v, "immediate");
             if !WEBHOOK_FREQUENCIES.contains(&raw.as_str()) {
                 refuse!("notification_webhook_frequency must be one of: immediate, daily_summary, weekly_summary, off");
             }
-            cx.set("notification_webhook_frequency", &raw)?;
+            pending.push(("notification_webhook_frequency", raw));
         }
         for key in [
             "notification_quiet_hours_start",
@@ -1774,7 +1778,7 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
                 if !raw.is_empty() && !quiet_hours_ok(&raw) {
                     refuse!(&format!("{key} must be HH:MM or empty"));
                 }
-                cx.set(key, &raw)?;
+                pending.push((key, raw));
             }
         }
         for key in [
@@ -1783,13 +1787,38 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
         ] {
             if let Some(v) = prop(&body, key) {
                 if v.is_null() || v.as_str() == Some("") {
-                    cx.set(key, "")?;
+                    pending.push((key, String::new()));
                 } else {
                     let parsed = js_to_number(v);
                     if !parsed.is_finite() || parsed < 0.0 {
                         refuse!(&format!("{key} must be an epoch ms timestamp or empty"));
                     }
-                    cx.set(key, &floored(parsed))?;
+                    pending.push((key, floored(parsed)));
+                }
+            }
+        }
+        if !pending.is_empty() {
+            let tx = cx
+                .w
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| e.to_string())?;
+            cx.w.mark("BEGIN");
+            let write_res = (|| -> Result<(), String> {
+                for (key, value) in &pending {
+                    cx.set(key, value)?;
+                }
+                Ok(())
+            })();
+            match write_res {
+                Ok(()) => {
+                    cx.w.mark("COMMIT");
+                    tx.commit().map_err(|e| e.to_string())?;
+                }
+                Err(e) => {
+                    cx.w.mark("ROLLBACK");
+                    drop(tx);
+                    return Err(e);
                 }
             }
         }

@@ -19,6 +19,27 @@ import {
 const CHANGE_EVENT = "privacytracker:date-format-change";
 
 let cachedMode: DateFormatMode | null = null;
+let inFlightMode: Promise<DateFormatMode> | null = null;
+
+export function fetchDateFormatShared(): Promise<DateFormatMode> {
+  if (cachedMode) {
+    return Promise.resolve(cachedMode);
+  }
+  if (!inFlightMode) {
+    inFlightMode = fetch("/api/date-format")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { mode?: string } | null) => {
+        const next = normaliseDateFormat(body?.mode ?? null);
+        cachedMode = next;
+        return next;
+      })
+      .catch(() => DATE_FORMAT_DEFAULT)
+      .finally(() => {
+        inFlightMode = null;
+      });
+  }
+  return inFlightMode;
+}
 
 /**
  * Notify every mounted hook subscriber that the preference changed. Called
@@ -43,25 +64,16 @@ export function useDateFormat(): DateFormatMode {
 
   useEffect(() => {
     let live = true;
-    // Hydrate from cache first so multi-mount components don't race the fetch.
+    // Hydrate from cache or join the single shared in-flight request so
+    // multiple mounted hooks never fire duplicate GET /api/date-format calls.
     if (cachedMode) {
       setMode(cachedMode);
     } else {
-      fetch("/api/date-format")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((body: { mode?: string } | null) => {
-          if (!live) {
-            return;
-          }
-          const next = normaliseDateFormat(body?.mode ?? null);
-          cachedMode = next;
+      void fetchDateFormatShared().then((next) => {
+        if (live) {
           setMode(next);
-        })
-        .catch(() => {
-          if (live) {
-            setMode(DATE_FORMAT_DEFAULT);
-          }
-        });
+        }
+      });
     }
     function onChange(e: Event) {
       const ce = e as CustomEvent<DateFormatMode>;

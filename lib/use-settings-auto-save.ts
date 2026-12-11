@@ -13,10 +13,15 @@
  * a green pill; network/server failures show a red pill with reason.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { pushSettingsToast } from "../app/components/SettingsAutoSaveToast";
 
 export type AutoSaveResult = "ok" | "invalid" | "error";
+
+export interface AutoSaveCallOptions {
+  /** Pass `keepalive: true` when flushing a pending debounced save on unmount. */
+  keepalive?: boolean;
+}
 
 export interface AutoSaveOptions<T> {
   /** Build the request body from the value. Defaults to `{ value }`. */
@@ -38,12 +43,20 @@ export interface AutoSaveOptions<T> {
 export function useSettingsAutoSave<T>(opts: AutoSaveOptions<T>) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Keep latest options in a ref so `save` maintains a stable callback
+  // identity across renders instead of churning downstream hooks/effects.
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
 
   const save = useCallback(
-    async (value: T): Promise<AutoSaveResult> => {
+    async (
+      value: T,
+      callOpts?: AutoSaveCallOptions
+    ): Promise<AutoSaveResult> => {
+      const current = optsRef.current;
       // Validate up front — no toast on validation failures, inline only.
-      if (opts.validate) {
-        const v = opts.validate(value);
+      if (current.validate) {
+        const v = current.validate(value);
         if (v) {
           setError(v);
           return "invalid";
@@ -53,15 +66,15 @@ export function useSettingsAutoSave<T>(opts: AutoSaveOptions<T>) {
 
       setSaving(true);
       try {
-        const body = opts.buildBody ? opts.buildBody(value) : { value };
-        const res = await fetch(opts.endpoint, {
-          method: opts.method ?? "POST",
+        const body = current.buildBody ? current.buildBody(value) : { value };
+        const res = await fetch(current.endpoint, {
+          method: current.method ?? "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
+          keepalive: callOpts?.keepalive,
         });
         if (!res.ok) {
           const text = await res.text().catch(() => "");
-          // Surface server-supplied `{ error: "…" }` when present.
           let reason = `HTTP ${res.status}`;
           try {
             const parsed = JSON.parse(text) as { error?: string };
@@ -77,9 +90,9 @@ export function useSettingsAutoSave<T>(opts: AutoSaveOptions<T>) {
             kind: "error",
             message: `Couldn't save — ${reason}`,
             taskLabel:
-              typeof opts.taskLabel === "function"
-                ? opts.taskLabel(value)
-                : opts.taskLabel,
+              typeof current.taskLabel === "function"
+                ? current.taskLabel(value)
+                : current.taskLabel,
           });
           return "error";
         }
@@ -87,22 +100,21 @@ export function useSettingsAutoSave<T>(opts: AutoSaveOptions<T>) {
         const responseBody = await res.json().catch(() => null);
 
         const successMsg =
-          typeof opts.successMessage === "function"
-            ? opts.successMessage(value)
-            : (opts.successMessage ?? "Saved");
+          typeof current.successMessage === "function"
+            ? current.successMessage(value)
+            : (current.successMessage ?? "Saved");
         pushSettingsToast({
           kind: "success",
           message: successMsg,
           taskLabel:
-            typeof opts.taskLabel === "function"
-              ? opts.taskLabel(value)
-              : opts.taskLabel,
+            typeof current.taskLabel === "function"
+              ? current.taskLabel(value)
+              : current.taskLabel,
         });
 
-        opts.onSaved?.(value, responseBody);
+        current.onSaved?.(value, responseBody);
         return "ok";
       } catch (err) {
-        // Network/transport failure — distinct from server-rejected.
         const reason = err instanceof Error ? err.message : "connection";
         pushSettingsToast({
           kind: "error",
@@ -113,8 +125,10 @@ export function useSettingsAutoSave<T>(opts: AutoSaveOptions<T>) {
         setSaving(false);
       }
     },
-    [opts]
+    []
   );
 
-  return { save, error, saving, clearError: () => setError(null) };
+  const clearError = useCallback(() => setError(null), []);
+
+  return { save, error, saving, clearError };
 }

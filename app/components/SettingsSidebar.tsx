@@ -4,7 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useResolvedFlag } from "../../lib/use-flag-bundle";
+import {
+  useFlagValuesWithDefaults,
+  useResolvedFlag,
+} from "../../lib/use-flag-bundle";
 import AccessibilityFigureGlyph from "./AccessibilityFigureGlyph";
 import { groupForSection, isSettingsGroup } from "./settings/section-groups";
 
@@ -52,6 +55,12 @@ const SECTION_GROUPS: SectionGroup[] = [
     i18nGroupKey: "group_you",
     links: [
       { id: "focus", label: "Your Focus", icon: "🎯", i18nKey: "your_focus" },
+      {
+        id: "date-format",
+        label: "Date Format",
+        icon: "📅",
+        i18nKey: "date_format",
+      },
       { id: "language", label: "Language", icon: "🌐", i18nKey: "language" },
       {
         id: "privacy-profile",
@@ -90,6 +99,18 @@ const SECTION_GROUPS: SectionGroup[] = [
         i18nKey: "app_store_region",
       },
       {
+        id: "accessibility-labels",
+        label: "Accessibility Labels",
+        icon: "♿",
+        i18nKey: "accessibility_labels",
+      },
+      {
+        id: "review-queue-preferences",
+        label: "Review Queue",
+        icon: "🃏",
+        i18nKey: "review_queue",
+      },
+      {
         id: "sync-status",
         label: "App Store Sync",
         icon: "↻",
@@ -118,6 +139,12 @@ const SECTION_GROUPS: SectionGroup[] = [
         label: "Policy Change Alerts",
         icon: "📣",
         i18nKey: "policy_change_alerts",
+      },
+      {
+        id: "policy-scrape-disabled",
+        label: "Policy Scraping",
+        icon: "⏸",
+        i18nKey: "policy_scrape_disabled",
       },
       {
         id: "policy-scrape-throttle",
@@ -208,23 +235,47 @@ export default function SettingsSidebar() {
   // keep things minimal should not see developer tooling flash into the
   // rail, and the cost when it is on is one link arriving a tick late.
   const devOptsVisible = useResolvedFlag("flag.devopts.visible") === true;
+  const sidebarFlags = useFlagValuesWithDefaults([
+    "flag.settings.date_format.user_preference",
+  ]);
+  const dateFormatVisible =
+    sidebarFlags["flag.settings.date_format.user_preference"] === "on";
+  const [filterQuery, setFilterQuery] = useState("");
 
-  // Flattened link list — useful for scroll-spy, where the group structure
-  // is irrelevant. Drop the `developer` link when its flag is off so the
-  // observer never tries to attach to a section that isn't rendered in
-  // the main column either (the entry is still in the markup of the
-  // unfiltered groups so anchor-only deep links keep resolving — we just
-  // remove the link from the visible list).
   const groups = useMemo(
     () =>
       SECTION_GROUPS.map((g) => ({
         ...g,
-        links: g.links.filter(
-          (link) => link.id !== "developer" || devOptsVisible
-        ),
+        links: g.links.filter((link) => {
+          if (link.id === "developer" && !devOptsVisible) {
+            return false;
+          }
+          if (link.id === "date-format" && !dateFormatVisible) {
+            return false;
+          }
+          return true;
+        }),
       })),
-    [devOptsVisible]
+    [devOptsVisible, dateFormatVisible]
   );
+  const visibleGroups = useMemo(() => {
+    const needle = filterQuery.trim().toLowerCase();
+    if (!needle) {
+      return groups;
+    }
+    return groups
+      .map((g) => ({
+        ...g,
+        links: g.links.filter((link) => {
+          const text = link.i18nKey ? tSections(link.i18nKey) : link.label;
+          return (
+            text.toLowerCase().includes(needle) ||
+            link.id.toLowerCase().includes(needle)
+          );
+        }),
+      }))
+      .filter((g) => g.links.length > 0);
+  }, [filterQuery, groups, tSections]);
   const flatLinks = useMemo(
     () => groups.flatMap((group) => group.links),
     [groups]
@@ -286,27 +337,37 @@ export default function SettingsSidebar() {
       observer.observe(section);
     });
 
+    let scrollRafId: number | null = null;
     const onScroll = () => {
-      if (Date.now() < clickLockUntil.current) {
+      if (scrollRafId !== null || Date.now() < clickLockUntil.current) {
         return;
       }
-      let next = flatLinks[0].id;
-      for (const link of flatLinks) {
-        const el = document.getElementById(link.id);
-        if (!el) {
-          continue;
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = null;
+        if (Date.now() < clickLockUntil.current) {
+          return;
         }
-        if (el.getBoundingClientRect().top - 120 <= 0) {
-          next = link.id;
+        let next = flatLinks[0].id;
+        for (const link of flatLinks) {
+          const el = document.getElementById(link.id);
+          if (!el) {
+            continue;
+          }
+          if (el.getBoundingClientRect().top - 120 <= 0) {
+            next = link.id;
+          }
         }
-      }
-      setActiveId((prev) => (prev === next ? prev : next));
+        setActiveId((prev) => (prev === next ? prev : next));
+      });
     };
     window.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", onScroll);
+      if (scrollRafId !== null) {
+        cancelAnimationFrame(scrollRafId);
+      }
     };
   }, [flatLinks]);
 
@@ -383,8 +444,19 @@ export default function SettingsSidebar() {
     <aside aria-label={tSidebar("aria")} className="settings-sidebar">
       <div className="settings-sidebar-inner">
         <div className="settings-sidebar-title">{tSidebar("title")}</div>
+        <div style={{ padding: "0 4px 10px" }}>
+          <input
+            aria-label={tSidebar("filter_aria")}
+            className="settings-input"
+            onChange={(e) => setFilterQuery(e.target.value)}
+            placeholder={tSidebar("filter_placeholder")}
+            style={{ width: "100%", fontSize: 12, padding: "5px 8px" }}
+            type="search"
+            value={filterQuery}
+          />
+        </div>
         <nav className="settings-sidebar-nav">
-          {groups.map((group) => (
+          {visibleGroups.map((group) => (
             <div className="settings-sidebar-group" key={group.label}>
               <div className="settings-sidebar-group-label">
                 {group.i18nGroupKey

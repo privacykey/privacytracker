@@ -1,24 +1,55 @@
 "use client";
 
 /**
- * Per-type notification preferences plus the autosave-to-TaskCenter
- * toggle. The prefs object and its debounced save live in SettingsView
- * because the bell and the notification API routes share them.
+ * Per-type notification preferences, webhook delivery, quiet hours, and the
+ * autosave-to-TaskCenter toggle.
  *
  * Anchor id `notifications` — see ./README.md on why ids are load-bearing.
  */
 
 import { useTranslations } from "next-intl";
 import type * as React from "react";
+import { useState } from "react";
 import {
   DEFAULT_NOTIFICATION_PREFS,
   NOTIFICATION_TYPE_KEYS,
   type NotificationTypeKey,
 } from "@/lib/notification-prefs";
+import { useFlagValuesWithDefaults } from "@/lib/use-flag-bundle";
 import type { useSettingsAutoSave } from "@/lib/use-settings-auto-save";
+
+export type WebhookFormat = "slack" | "discord" | "teams" | "generic";
+export type WebhookFrequency =
+  | "immediate"
+  | "daily_summary"
+  | "weekly_summary"
+  | "off";
+
+export interface NotificationDeliveryProps {
+  onSaveQuietHours: (start: string, end: string) => Promise<void>;
+  onSaveWebhook: (next: {
+    url: string;
+    format: WebhookFormat;
+    frequency: WebhookFrequency;
+  }) => Promise<void>;
+  quietHoursEnd: string;
+  quietHoursStart: string;
+  savingQuietHours: boolean;
+  savingWebhook: boolean;
+  setQuietHoursEnd: (v: string) => void;
+  setQuietHoursStart: (v: string) => void;
+  setWebhookFormat: (v: WebhookFormat) => void;
+  setWebhookFrequency: (v: WebhookFrequency) => void;
+  setWebhookUrl: (v: string) => void;
+  webhookFormat: WebhookFormat;
+  webhookFrequency: WebhookFrequency;
+  webhookUrl: string;
+  webhookUrlSet: boolean;
+}
 
 export default function NotificationPrefsSection({
   autosaveLogToTaskCenter,
+  delivery,
   notificationPrefs,
   notificationPrefsAutoSave,
   onAutosaveLogToggle,
@@ -27,6 +58,7 @@ export default function NotificationPrefsSection({
   setNotificationPrefs,
 }: {
   autosaveLogToTaskCenter: boolean;
+  delivery?: NotificationDeliveryProps;
   notificationPrefs: Record<NotificationTypeKey, boolean>;
   notificationPrefsAutoSave: ReturnType<
     typeof useSettingsAutoSave<Record<NotificationTypeKey, boolean>>
@@ -45,6 +77,67 @@ export default function NotificationPrefsSection({
   const tAria = useTranslations("settings.aria");
   const tNotifPrefs = useTranslations("notification_prefs");
   const tNotifPrefsCard = useTranslations("settings.notification_prefs_card");
+  const flags = useFlagValuesWithDefaults(["flag.notifications.quiet_hours"]);
+  const quietHoursFlagOn = flags["flag.notifications.quiet_hours"] === "on";
+
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [webhookTestStatus, setWebhookTestStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const handleTestWebhook = async () => {
+    if (!delivery) {
+      return;
+    }
+    const url = delivery.webhookUrl.trim();
+    if (!url || url === "__SET__" || url.includes("•••")) {
+      setWebhookTestStatus({
+        ok: false,
+        message: tNotifPrefsCard("webhook_test_need_url"),
+      });
+      return;
+    }
+    setTestingWebhook(true);
+    setWebhookTestStatus(null);
+    try {
+      const res = await fetch("/api/notifications/webhook-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, format: delivery.webhookFormat }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: number;
+        detail?: string;
+        error?: string;
+      };
+      if (res.ok && data.ok) {
+        setWebhookTestStatus({
+          ok: true,
+          message: tNotifPrefsCard("webhook_test_ok", {
+            status: data.status ?? 200,
+          }),
+        });
+      } else {
+        setWebhookTestStatus({
+          ok: false,
+          message: tNotifPrefsCard("webhook_test_failed", {
+            detail: data.detail ?? data.error ?? `HTTP ${res.status}`,
+          }),
+        });
+      }
+    } catch (err) {
+      setWebhookTestStatus({
+        ok: false,
+        message: tNotifPrefsCard("webhook_test_failed", {
+          detail: err instanceof Error ? err.message : "network error",
+        }),
+      });
+    } finally {
+      setTestingWebhook(false);
+    }
+  };
 
   return (
     <div className="settings-section" id="notifications">
@@ -59,9 +152,6 @@ export default function NotificationPrefsSection({
         {NOTIFICATION_TYPE_KEYS.map((key) => {
           const enabled = notificationPrefs[key];
           const inputId = `notif-pref-${key}`;
-          // Map the camelCase enum key onto the snake_case
-          // translation-key prefix used in the locale bundle
-          // (e.g. `labelChanges` → `label_changes`).
           const tKey = key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
           return (
             <label
@@ -79,8 +169,6 @@ export default function NotificationPrefsSection({
                     [key]: event.target.checked,
                   };
                   setNotificationPrefs(next);
-                  // Auto-save: debounced PUT so rapid toggling
-                  // collapses into one server write + one toast.
                   scheduleNotificationPrefsSave(next);
                 }}
                 type="checkbox"
@@ -110,10 +198,6 @@ export default function NotificationPrefsSection({
           marginTop: 14,
         }}
       >
-        {/* Save button removed — checkboxes auto-save via debounced
-              `scheduleNotificationPrefsSave`. The Reset Defaults helper
-              stays so power users can wipe to baseline in one click; it
-              also routes through the same debounced save path. */}
         <button
           className="btn btn-ghost"
           disabled={
@@ -141,12 +225,268 @@ export default function NotificationPrefsSection({
         )}
       </div>
 
-      {/* Settings-autosave Task Center mirror. Lives at the bottom of
-            the Notifications section because it's a "where does this
-            notice show up" control — the bell vs. the Task Center
-            dropdown — rather than a per-event toggle like the rows
-            above. localStorage-backed, per-browser. */}
-      <label className="settings-checkbox-row" style={{ marginTop: 14 }}>
+      {delivery && (
+        <div
+          style={{
+            marginTop: 22,
+            paddingTop: 18,
+            borderTop: "1px solid var(--border)",
+          }}
+        >
+          <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 4px" }}>
+            {tNotifPrefsCard("webhook_title")}
+          </h3>
+          <p
+            className="settings-field-help"
+            style={{ marginTop: 0, marginBottom: 12 }}
+          >
+            {tNotifPrefsCard("webhook_help")}
+          </p>
+
+          <div
+            style={{
+              display: "grid",
+              gap: 10,
+              maxWidth: 560,
+            }}
+          >
+            <label className="settings-field" htmlFor="notif-webhook-url">
+              <span className="settings-field-label">
+                {tNotifPrefsCard("webhook_url_label")}
+              </span>
+              <input
+                className="settings-input"
+                id="notif-webhook-url"
+                onChange={(e) => {
+                  delivery.setWebhookUrl(e.target.value);
+                  setWebhookTestStatus(null);
+                }}
+                placeholder={
+                  delivery.webhookUrlSet
+                    ? tNotifPrefsCard("webhook_url_configured_placeholder")
+                    : tNotifPrefsCard("webhook_url_placeholder")
+                }
+                type="url"
+                value={delivery.webhookUrl}
+              />
+            </label>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 10,
+              }}
+            >
+              <label className="settings-field" htmlFor="notif-webhook-format">
+                <span className="settings-field-label">
+                  {tNotifPrefsCard("webhook_format_label")}
+                </span>
+                <select
+                  className="settings-select"
+                  id="notif-webhook-format"
+                  onChange={(e) =>
+                    delivery.setWebhookFormat(e.target.value as WebhookFormat)
+                  }
+                  value={delivery.webhookFormat}
+                >
+                  <option value="slack">
+                    {tNotifPrefsCard("webhook_format_slack")}
+                  </option>
+                  <option value="discord">
+                    {tNotifPrefsCard("webhook_format_discord")}
+                  </option>
+                  <option value="teams">
+                    {tNotifPrefsCard("webhook_format_teams")}
+                  </option>
+                  <option value="generic">
+                    {tNotifPrefsCard("webhook_format_generic")}
+                  </option>
+                </select>
+              </label>
+
+              <label
+                className="settings-field"
+                htmlFor="notif-webhook-frequency"
+              >
+                <span className="settings-field-label">
+                  {tNotifPrefsCard("webhook_frequency_label")}
+                </span>
+                <select
+                  className="settings-select"
+                  id="notif-webhook-frequency"
+                  onChange={(e) =>
+                    delivery.setWebhookFrequency(
+                      e.target.value as WebhookFrequency
+                    )
+                  }
+                  value={delivery.webhookFrequency}
+                >
+                  <option value="immediate">
+                    {tNotifPrefsCard("webhook_freq_immediate")}
+                  </option>
+                  <option value="daily_summary">
+                    {tNotifPrefsCard("webhook_freq_daily")}
+                  </option>
+                  <option value="weekly_summary">
+                    {tNotifPrefsCard("webhook_freq_weekly")}
+                  </option>
+                  <option value="off">
+                    {tNotifPrefsCard("webhook_freq_off")}
+                  </option>
+                </select>
+              </label>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                alignItems: "center",
+                flexWrap: "wrap",
+              }}
+            >
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={delivery.savingWebhook}
+                onClick={() =>
+                  void delivery.onSaveWebhook({
+                    url: delivery.webhookUrl,
+                    format: delivery.webhookFormat,
+                    frequency: delivery.webhookFrequency,
+                  })
+                }
+                type="button"
+              >
+                {delivery.savingWebhook
+                  ? tNotifPrefsCard("webhook_saving")
+                  : tNotifPrefsCard("webhook_save")}
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={testingWebhook || delivery.savingWebhook}
+                onClick={() => void handleTestWebhook()}
+                type="button"
+              >
+                {testingWebhook
+                  ? tNotifPrefsCard("webhook_testing")
+                  : tNotifPrefsCard("webhook_test")}
+              </button>
+              {delivery.webhookUrlSet && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  disabled={delivery.savingWebhook}
+                  onClick={() => {
+                    delivery.setWebhookUrl("");
+                    void delivery.onSaveWebhook({
+                      url: "",
+                      format: delivery.webhookFormat,
+                      frequency: delivery.webhookFrequency,
+                    });
+                  }}
+                  type="button"
+                >
+                  {tNotifPrefsCard("webhook_clear")}
+                </button>
+              )}
+            </div>
+
+            {webhookTestStatus && (
+              <p
+                aria-live="polite"
+                className={`settings-field-status ${webhookTestStatus.ok ? "settings-field-status-ok" : "settings-field-status-err"}`}
+                role="status"
+                style={{ margin: 0 }}
+              >
+                {webhookTestStatus.message}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {delivery && quietHoursFlagOn && (
+        <div
+          style={{
+            marginTop: 22,
+            paddingTop: 18,
+            borderTop: "1px solid var(--border)",
+          }}
+        >
+          <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 4px" }}>
+            {tNotifPrefsCard("quiet_hours_title")}
+          </h3>
+          <p
+            className="settings-field-help"
+            style={{ marginTop: 0, marginBottom: 12 }}
+          >
+            {tNotifPrefsCard("quiet_hours_help")}
+          </p>
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              alignItems: "flex-end",
+              flexWrap: "wrap",
+            }}
+          >
+            <label className="settings-field" htmlFor="notif-quiet-start">
+              <span className="settings-field-label">
+                {tNotifPrefsCard("quiet_hours_start")}
+              </span>
+              <input
+                className="settings-input"
+                id="notif-quiet-start"
+                onChange={(e) => delivery.setQuietHoursStart(e.target.value)}
+                type="time"
+                value={delivery.quietHoursStart}
+              />
+            </label>
+            <label className="settings-field" htmlFor="notif-quiet-end">
+              <span className="settings-field-label">
+                {tNotifPrefsCard("quiet_hours_end")}
+              </span>
+              <input
+                className="settings-input"
+                id="notif-quiet-end"
+                onChange={(e) => delivery.setQuietHoursEnd(e.target.value)}
+                type="time"
+                value={delivery.quietHoursEnd}
+              />
+            </label>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={delivery.savingQuietHours}
+              onClick={() =>
+                void delivery.onSaveQuietHours(
+                  delivery.quietHoursStart,
+                  delivery.quietHoursEnd
+                )
+              }
+              type="button"
+            >
+              {tNotifPrefsCard("quiet_hours_save")}
+            </button>
+            {(delivery.quietHoursStart || delivery.quietHoursEnd) && (
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={delivery.savingQuietHours}
+                onClick={() => {
+                  delivery.setQuietHoursStart("");
+                  delivery.setQuietHoursEnd("");
+                  void delivery.onSaveQuietHours("", "");
+                }}
+                type="button"
+              >
+                {tNotifPrefsCard("quiet_hours_clear")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Settings-autosave Task Center mirror */}
+      <label className="settings-checkbox-row" style={{ marginTop: 18 }}>
         <input
           checked={autosaveLogToTaskCenter}
           className="settings-checkbox"

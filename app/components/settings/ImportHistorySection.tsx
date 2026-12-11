@@ -24,6 +24,7 @@
 import "./import-history.css";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
 import { useDateFormat } from "@/lib/date-format-hook";
 import {
   type ImportItemStatus,
@@ -171,6 +172,36 @@ function pickSourceIcon(
   return null;
 }
 
+const ITEMS_PAGE_SIZE = 100;
+
+/**
+ * Isolated 1Hz countdown component so queued retry timers never trigger
+ * full-tree re-renders of SettingsView. Pauses when the tab is hidden.
+ */
+function LiveQueueCountdownText({
+  ts,
+  render,
+}: {
+  ts: number | null | undefined;
+  render: (countdown: string) => string;
+}) {
+  const tTime = useTranslations("settings.time");
+  const [, setTick] = useState(0);
+  const isFuture = Boolean(ts && ts > Date.now());
+  useEffect(() => {
+    if (!isFuture) {
+      return;
+    }
+    const id = setInterval(() => {
+      if (!document.hidden) {
+        setTick((t) => (t + 1) & 0xff_ff);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isFuture, ts]);
+  return <>{render(fmtQueueCountdown(tTime, ts))}</>;
+}
+
 export default function ImportHistorySection({
   ih,
 }: {
@@ -180,9 +211,14 @@ export default function ImportHistorySection({
 }) {
   const dateMode = useDateFormat();
   const importQueue = useImportQueue();
+  const [itemSearchByImport, setItemSearchByImport] = useState<
+    Record<string, string>
+  >({});
+  const [itemLimitByImport, setItemLimitByImport] = useState<
+    Record<string, number>
+  >({});
   const tSections = useTranslations("settings.sections");
   const tSub = useTranslations("settings.subtitles");
-  const tTime = useTranslations("settings.time");
   const tPh = useTranslations("settings.placeholders");
   const tImpHistory = useTranslations("settings.import_history");
   const tImpQueue = useTranslations("settings.import_history.queue_banner");
@@ -302,33 +338,34 @@ export default function ImportHistorySection({
                   </div>
                   <div className="import-queue-banner-sub">
                     {drainState?.pausedUntil &&
-                    drainState.pausedUntil > Date.now()
-                      ? tImpQueue("drain_paused", {
-                          countdown: fmtQueueCountdown(
-                            tTime,
-                            drainState.pausedUntil
-                          ),
-                        })
-                      : drainState
-                        ? tImpQueue("drain_running")
-                        : importQueue.state.pausedUntil &&
-                            importQueue.state.pausedUntil > Date.now()
-                          ? tImpQueue("paused", {
-                              countdown: fmtQueueCountdown(
-                                tTime,
-                                importQueue.state.pausedUntil
-                              ),
-                            })
-                          : importQueue.state.soonestNextAttemptAt &&
-                              importQueue.state.soonestNextAttemptAt >
-                                Date.now()
-                            ? tImpQueue("next_retry", {
-                                countdown: fmtQueueCountdown(
-                                  tTime,
-                                  importQueue.state.soonestNextAttemptAt
-                                ),
-                              })
-                            : tImpQueue("retrying_now")}
+                    drainState.pausedUntil > Date.now() ? (
+                      <LiveQueueCountdownText
+                        render={(countdown) =>
+                          tImpQueue("drain_paused", { countdown })
+                        }
+                        ts={drainState.pausedUntil}
+                      />
+                    ) : drainState ? (
+                      tImpQueue("drain_running")
+                    ) : importQueue.state.pausedUntil &&
+                      importQueue.state.pausedUntil > Date.now() ? (
+                      <LiveQueueCountdownText
+                        render={(countdown) =>
+                          tImpQueue("paused", { countdown })
+                        }
+                        ts={importQueue.state.pausedUntil}
+                      />
+                    ) : importQueue.state.soonestNextAttemptAt &&
+                      importQueue.state.soonestNextAttemptAt > Date.now() ? (
+                      <LiveQueueCountdownText
+                        render={(countdown) =>
+                          tImpQueue("next_retry", { countdown })
+                        }
+                        ts={importQueue.state.soonestNextAttemptAt}
+                      />
+                    ) : (
+                      tImpQueue("retrying_now")
+                    )}
                   </div>
                   {drainState && (
                     <div
@@ -720,12 +757,42 @@ export default function ImportHistorySection({
                             // the import-row itself visible because the parent
                             // list has already screened it with
                             // countItemsMatchingFilter > 0.
-                            const visibleItems = itemStatusFilter
+                            const statusFiltered = itemStatusFilter
                               ? items.filter((it) =>
                                   itemMatchesFilter(it.status, itemStatusFilter)
                                 )
                               : items;
-                            if (visibleItems.length === 0) {
+                            const rawSearch =
+                              itemSearchByImport[importRow.id] ?? "";
+                            const needle = rawSearch.trim().toLowerCase();
+                            const visibleItems = needle
+                              ? statusFiltered.filter((it) =>
+                                  `${it.editedQuery ?? ""} ${it.query} ${it.appName ?? ""} ${it.developer ?? ""}`
+                                    .toLowerCase()
+                                    .includes(needle)
+                                )
+                              : statusFiltered;
+                            const currentLimit =
+                              itemLimitByImport[importRow.id] ??
+                              ITEMS_PAGE_SIZE;
+                            // Keep any deep-linked item in view even if it sits
+                            // past the current page window.
+                            const deepLinkIdx = highlightItemId
+                              ? visibleItems.findIndex(
+                                  (it) => it.id === highlightItemId
+                                )
+                              : -1;
+                            const effectiveLimit =
+                              deepLinkIdx >= currentLimit
+                                ? deepLinkIdx + 1
+                                : currentLimit;
+                            const renderedItems = visibleItems.slice(
+                              0,
+                              effectiveLimit
+                            );
+                            const remainingCount =
+                              visibleItems.length - renderedItems.length;
+                            if (statusFiltered.length === 0) {
                               return (
                                 <div
                                   className="import-history-empty"
@@ -736,233 +803,301 @@ export default function ImportHistorySection({
                               );
                             }
                             return (
-                              <ul className="import-item-list">
-                                {visibleItems.map((item) => {
-                                  const meta = STATUS_META[item.status];
-                                  const displayQuery =
-                                    item.editedQuery || item.query;
-                                  // `queued` gets its own retry button (kicks the
-                                  // server-side worker). `unmatched`/`error` rows
-                                  // get the inline change-match UI and, when a URL
-                                  // is already on file, an optimistic "Retry import"
-                                  // that re-scrapes the same URL.
-                                  const canEditRetry =
-                                    item.status === "unmatched" ||
-                                    item.status === "error";
-                                  const canQueueRetry =
-                                    item.status === "queued";
-                                  const canChangeMatch =
-                                    item.status === "matched" ||
-                                    item.status === "imported";
-                                  const canReAdd = item.status === "removed";
-                                  const editing =
-                                    changeMatch?.itemId === item.id;
-                                  const hasMatch = Boolean(item.appName);
-                                  // Only worth offering "Retry import" when we have
-                                  // a URL to hit — otherwise there's nothing to
-                                  // retry and the user has to go through
-                                  // Change match instead.
-                                  const canRetryImport =
-                                    canEditRetry && Boolean(item.url);
-                                  const retryingThisItem =
-                                    retryingItemId === item.id;
-                                  const applying =
-                                    editing &&
-                                    changeMatch?.applyingAppleId !== null;
-                                  // Deep-link imported items straight to the dashboard
-                                  // app detail page. `matched` items don't have a
-                                  // dashboard entry yet (still scraping), so we keep
-                                  // the App Store link for those.
-                                  const dashboardHref =
-                                    item.status === "imported" && item.appId
-                                      ? `/apps/${encodeURIComponent(item.appId)}`
-                                      : null;
-                                  const isDeepLinkTarget =
-                                    highlightItemId === item.id;
-                                  return (
-                                    <li
-                                      className={`import-item-row import-item-row-${item.status}${isDeepLinkTarget ? " import-item-row-focused" : ""}`}
-                                      id={`import-item-${item.id}`}
-                                      key={item.id}
+                              <>
+                                {statusFiltered.length > 20 && (
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 8,
+                                      marginBottom: 10,
+                                    }}
+                                  >
+                                    <input
+                                      aria-label={tImpHistory(
+                                        "search_items_aria"
+                                      )}
+                                      className="settings-input"
+                                      onChange={(e) =>
+                                        setItemSearchByImport((prev) => ({
+                                          ...prev,
+                                          [importRow.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder={tImpHistory(
+                                        "search_items_placeholder"
+                                      )}
+                                      style={{ maxWidth: 320, fontSize: 13 }}
+                                      type="search"
+                                      value={rawSearch}
+                                    />
+                                    <span
+                                      style={{
+                                        fontSize: 12,
+                                        color: "var(--text-3)",
+                                      }}
                                     >
-                                      <span
-                                        className={`import-item-chip import-item-chip-${meta.tone}`}
-                                      >
-                                        <span aria-hidden>{meta.icon}</span>{" "}
-                                        {tImpStatusMeta(item.status)}
-                                      </span>
-                                      <div className="import-item-body">
-                                        <div className="import-item-query-line">
-                                          {item.iconUrl ? (
-                                            <img
-                                              alt=""
-                                              className="import-item-icon"
-                                              height={22}
-                                              loading="lazy"
-                                              src={item.iconUrl}
-                                              width={22}
-                                            />
-                                          ) : null}
-                                          <div className="import-item-query">
-                                            {displayQuery}
-                                          </div>
-                                        </div>
-                                        {item.editedQuery &&
-                                          item.editedQuery !== item.query && (
-                                            <div className="import-item-sub">
-                                              {tImpItem("originally_prefix")}
-                                              <em>{item.query}</em>
+                                      {tImpHistory("showing_items_count", {
+                                        shown: renderedItems.length,
+                                        total: visibleItems.length,
+                                      })}
+                                    </span>
+                                  </div>
+                                )}
+                                {renderedItems.length === 0 ? (
+                                  <div
+                                    className="import-history-empty"
+                                    style={{ margin: 0 }}
+                                  >
+                                    {tImpHistory("empty_no_match_filter")}
+                                  </div>
+                                ) : (
+                                  <ul className="import-item-list">
+                                    {renderedItems.map((item) => {
+                                      const meta = STATUS_META[item.status];
+                                      const displayQuery =
+                                        item.editedQuery || item.query;
+                                      // `queued` gets its own retry button (kicks the
+                                      // server-side worker). `unmatched`/`error` rows
+                                      // get the inline change-match UI and, when a URL
+                                      // is already on file, an optimistic "Retry import"
+                                      // that re-scrapes the same URL.
+                                      const canEditRetry =
+                                        item.status === "unmatched" ||
+                                        item.status === "error";
+                                      const canQueueRetry =
+                                        item.status === "queued";
+                                      const canChangeMatch =
+                                        item.status === "matched" ||
+                                        item.status === "imported";
+                                      const canReAdd =
+                                        item.status === "removed";
+                                      const editing =
+                                        changeMatch?.itemId === item.id;
+                                      const hasMatch = Boolean(item.appName);
+                                      // Only worth offering "Retry import" when we have
+                                      // a URL to hit — otherwise there's nothing to
+                                      // retry and the user has to go through
+                                      // Change match instead.
+                                      const canRetryImport =
+                                        canEditRetry && Boolean(item.url);
+                                      const retryingThisItem =
+                                        retryingItemId === item.id;
+                                      const applying =
+                                        editing &&
+                                        changeMatch?.applyingAppleId !== null;
+                                      // Deep-link imported items straight to the dashboard
+                                      // app detail page. `matched` items don't have a
+                                      // dashboard entry yet (still scraping), so we keep
+                                      // the App Store link for those.
+                                      const dashboardHref =
+                                        item.status === "imported" && item.appId
+                                          ? `/apps/${encodeURIComponent(item.appId)}`
+                                          : null;
+                                      const isDeepLinkTarget =
+                                        highlightItemId === item.id;
+                                      return (
+                                        <li
+                                          className={`import-item-row import-item-row-${item.status}${isDeepLinkTarget ? " import-item-row-focused" : ""}`}
+                                          id={`import-item-${item.id}`}
+                                          key={item.id}
+                                        >
+                                          <span
+                                            className={`import-item-chip import-item-chip-${meta.tone}`}
+                                          >
+                                            <span aria-hidden>{meta.icon}</span>{" "}
+                                            {tImpStatusMeta(item.status)}
+                                          </span>
+                                          <div className="import-item-body">
+                                            <div className="import-item-query-line">
+                                              {item.iconUrl ? (
+                                                <img
+                                                  alt=""
+                                                  className="import-item-icon"
+                                                  height={22}
+                                                  loading="lazy"
+                                                  src={item.iconUrl}
+                                                  width={22}
+                                                />
+                                              ) : null}
+                                              <div className="import-item-query">
+                                                {displayQuery}
+                                              </div>
                                             </div>
-                                          )}
-                                        {hasMatch ? (
-                                          <div className="import-item-sub">
-                                            {item.status === "removed"
-                                              ? tImpItem("was_prefix")
-                                              : tImpItem("arrow_prefix")}
-                                            {dashboardHref ? (
-                                              <Link
-                                                className="import-item-match-link"
-                                                href={dashboardHref}
-                                              >
-                                                {item.appName}
-                                              </Link>
-                                            ) : item.url ? (
-                                              <a
-                                                className="import-item-match-link"
-                                                href={item.url}
-                                                rel="noopener noreferrer"
-                                                target="_blank"
-                                              >
-                                                {item.appName}
-                                              </a>
-                                            ) : (
-                                              <span>{item.appName}</span>
-                                            )}
-                                            {item.developer ? (
-                                              <span
-                                                style={{
-                                                  color: "var(--text-3)",
-                                                }}
-                                              >
-                                                {" "}
-                                                · {item.developer}
-                                              </span>
-                                            ) : null}
-                                            {/* Secondary App Store link for imported
+                                            {item.editedQuery &&
+                                              item.editedQuery !==
+                                                item.query && (
+                                                <div className="import-item-sub">
+                                                  {tImpItem(
+                                                    "originally_prefix"
+                                                  )}
+                                                  <em>{item.query}</em>
+                                                </div>
+                                              )}
+                                            {hasMatch ? (
+                                              <div className="import-item-sub">
+                                                {item.status === "removed"
+                                                  ? tImpItem("was_prefix")
+                                                  : tImpItem("arrow_prefix")}
+                                                {dashboardHref ? (
+                                                  <Link
+                                                    className="import-item-match-link"
+                                                    href={dashboardHref}
+                                                  >
+                                                    {item.appName}
+                                                  </Link>
+                                                ) : item.url ? (
+                                                  <a
+                                                    className="import-item-match-link"
+                                                    href={item.url}
+                                                    rel="noopener noreferrer"
+                                                    target="_blank"
+                                                  >
+                                                    {item.appName}
+                                                  </a>
+                                                ) : (
+                                                  <span>{item.appName}</span>
+                                                )}
+                                                {item.developer ? (
+                                                  <span
+                                                    style={{
+                                                      color: "var(--text-3)",
+                                                    }}
+                                                  >
+                                                    {" "}
+                                                    · {item.developer}
+                                                  </span>
+                                                ) : null}
+                                                {/* Secondary App Store link for imported
                                           rows — the app name now points to
                                           the dashboard, so we keep a
                                           discreet "↗ App Store" link for
                                           users who still want the Apple page. */}
-                                            {dashboardHref && item.url && (
-                                              <>
-                                                {" · "}
-                                                <a
-                                                  className="import-item-external"
-                                                  href={item.url}
-                                                  rel="noopener noreferrer"
-                                                  target="_blank"
-                                                >
-                                                  {tImpItem("app_store_link")}
-                                                </a>
-                                              </>
+                                                {dashboardHref && item.url && (
+                                                  <>
+                                                    {" · "}
+                                                    <a
+                                                      className="import-item-external"
+                                                      href={item.url}
+                                                      rel="noopener noreferrer"
+                                                      target="_blank"
+                                                    >
+                                                      {tImpItem(
+                                                        "app_store_link"
+                                                      )}
+                                                    </a>
+                                                  </>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <div
+                                                className="import-item-sub"
+                                                style={{
+                                                  color: "var(--text-3)",
+                                                }}
+                                              >
+                                                {tImpItem("no_match_recorded")}
+                                              </div>
                                             )}
-                                          </div>
-                                        ) : (
-                                          <div
-                                            className="import-item-sub"
-                                            style={{
-                                              color: "var(--text-3)",
-                                            }}
-                                          >
-                                            {tImpItem("no_match_recorded")}
-                                          </div>
-                                        )}
-                                        {item.status === "queued" && (
-                                          <div className="import-item-sub import-item-queued-note">
-                                            {tImpItem("queued_lead")}{" "}
-                                            {item.nextAttemptAt &&
-                                            item.nextAttemptAt > Date.now()
-                                              ? tImpItem("queued_next", {
-                                                  countdown: fmtQueueCountdown(
-                                                    tTime,
-                                                    item.nextAttemptAt
-                                                  ),
-                                                })
-                                              : tImpItem("queued_retry_now")}
-                                            {typeof item.attemptCount ===
-                                              "number" &&
-                                              item.attemptCount > 0 && (
-                                                <span
-                                                  style={{
-                                                    color: "var(--text-3)",
-                                                  }}
-                                                >
-                                                  {tImpItem("queued_attempt", {
-                                                    n: item.attemptCount + 1,
-                                                  })}
-                                                </span>
+                                            {item.status === "queued" && (
+                                              <div className="import-item-sub import-item-queued-note">
+                                                {tImpItem("queued_lead")}{" "}
+                                                {item.nextAttemptAt &&
+                                                item.nextAttemptAt >
+                                                  Date.now() ? (
+                                                  <LiveQueueCountdownText
+                                                    render={(countdown) =>
+                                                      tImpItem("queued_next", {
+                                                        countdown,
+                                                      })
+                                                    }
+                                                    ts={item.nextAttemptAt}
+                                                  />
+                                                ) : (
+                                                  tImpItem("queued_retry_now")
+                                                )}
+                                                {typeof item.attemptCount ===
+                                                  "number" &&
+                                                  item.attemptCount > 0 && (
+                                                    <span
+                                                      style={{
+                                                        color: "var(--text-3)",
+                                                      }}
+                                                    >
+                                                      {tImpItem(
+                                                        "queued_attempt",
+                                                        {
+                                                          n:
+                                                            item.attemptCount +
+                                                            1,
+                                                        }
+                                                      )}
+                                                    </span>
+                                                  )}
+                                              </div>
+                                            )}
+                                            {item.status === "removed" && (
+                                              <div
+                                                className="import-item-sub"
+                                                style={{
+                                                  color: "var(--text-3)",
+                                                }}
+                                              >
+                                                {tImpItem("removed_note")}
+                                              </div>
+                                            )}
+                                            {item.scrapeError &&
+                                              item.status !== "queued" && (
+                                                <div className="import-item-error">
+                                                  {item.scrapeError}
+                                                </div>
                                               )}
                                           </div>
-                                        )}
-                                        {item.status === "removed" && (
-                                          <div
-                                            className="import-item-sub"
-                                            style={{
-                                              color: "var(--text-3)",
-                                            }}
-                                          >
-                                            {tImpItem("removed_note")}
-                                          </div>
-                                        )}
-                                        {item.scrapeError &&
-                                          item.status !== "queued" && (
-                                            <div className="import-item-error">
-                                              {item.scrapeError}
-                                            </div>
-                                          )}
-                                      </div>
-                                      <div className="import-item-actions">
-                                        {/* "Retry import" sits first (left-most)
+                                          <div className="import-item-actions">
+                                            {/* "Retry import" sits first (left-most)
                                       so it's the default action for a row
                                       that already has an App Store URL but
                                       failed to scrape — most of the time the
                                       user just wants another go at the same
                                       URL (transient Apple 5xx, etc.) rather
                                       than digging through search results. */}
-                                        {canRetryImport && !editing && (
-                                          <button
-                                            className="pill-button pill-button-primary"
-                                            disabled={retryingThisItem}
-                                            onClick={() =>
-                                              void handleRetryImport(
-                                                importRow,
-                                                item
-                                              )
-                                            }
-                                            type="button"
-                                          >
-                                            {retryingThisItem ? (
-                                              <>
-                                                <span className="spinner-sm" />{" "}
-                                                {tImpActions("retrying")}
-                                              </>
-                                            ) : (
-                                              tImpActions("retry_import")
+                                            {canRetryImport && !editing && (
+                                              <button
+                                                className="pill-button pill-button-primary"
+                                                disabled={retryingThisItem}
+                                                onClick={() =>
+                                                  void handleRetryImport(
+                                                    importRow,
+                                                    item
+                                                  )
+                                                }
+                                                type="button"
+                                              >
+                                                {retryingThisItem ? (
+                                                  <>
+                                                    <span className="spinner-sm" />{" "}
+                                                    {tImpActions("retrying")}
+                                                  </>
+                                                ) : (
+                                                  tImpActions("retry_import")
+                                                )}
+                                              </button>
                                             )}
-                                          </button>
-                                        )}
-                                        {canChangeMatch && !editing && (
-                                          <button
-                                            className="pill-button"
-                                            onClick={() =>
-                                              openChangeMatch(item, "change")
-                                            }
-                                            type="button"
-                                          >
-                                            {tImpActions("change_match")}
-                                          </button>
-                                        )}
-                                        {/* Per-item delete escape hatch. Available
+                                            {canChangeMatch && !editing && (
+                                              <button
+                                                className="pill-button"
+                                                onClick={() =>
+                                                  openChangeMatch(
+                                                    item,
+                                                    "change"
+                                                  )
+                                                }
+                                                type="button"
+                                              >
+                                                {tImpActions("change_match")}
+                                              </button>
+                                            )}
+                                            {/* Per-item delete escape hatch. Available
                                       any time the item still points at a
                                       real app row — so matched / imported
                                       rows (most common), but also error /
@@ -974,88 +1109,94 @@ export default function ImportHistorySection({
                                       rather than "… from dashboard" — the
                                       user thinks in "Apps", which is how
                                       the sidebar labels it. */}
-                                        {!editing &&
-                                          item.appId &&
-                                          item.status !== "removed" && (
-                                            <button
-                                              className="pill-button pill-button-danger"
-                                              disabled={
-                                                removingItemId === item.id
-                                              }
-                                              onClick={() =>
-                                                void handleRemoveItemFromDashboard(
-                                                  importRow,
-                                                  item
-                                                )
-                                              }
-                                              type="button"
-                                            >
-                                              {removingItemId === item.id ? (
-                                                <>
-                                                  <span className="spinner-sm" />{" "}
-                                                  {tImpActions("removing")}
-                                                </>
-                                              ) : (
-                                                tImpActions("remove_from_apps")
+                                            {!editing &&
+                                              item.appId &&
+                                              item.status !== "removed" && (
+                                                <button
+                                                  className="pill-button pill-button-danger"
+                                                  disabled={
+                                                    removingItemId === item.id
+                                                  }
+                                                  onClick={() =>
+                                                    void handleRemoveItemFromDashboard(
+                                                      importRow,
+                                                      item
+                                                    )
+                                                  }
+                                                  type="button"
+                                                >
+                                                  {removingItemId ===
+                                                  item.id ? (
+                                                    <>
+                                                      <span className="spinner-sm" />{" "}
+                                                      {tImpActions("removing")}
+                                                    </>
+                                                  ) : (
+                                                    tImpActions(
+                                                      "remove_from_apps"
+                                                    )
+                                                  )}
+                                                </button>
                                               )}
-                                            </button>
-                                          )}
-                                        {canReAdd && !editing && (
-                                          <button
-                                            className="pill-button"
-                                            onClick={() =>
-                                              openChangeMatch(item, "readd")
-                                            }
-                                            type="button"
-                                          >
-                                            {tImpActions("re_add")}
-                                          </button>
-                                        )}
-                                        {canQueueRetry && !editing && (
-                                          <button
-                                            className="pill-button"
-                                            disabled={
-                                              retryingItemId === item.id ||
-                                              retryingQueue
-                                            }
-                                            // Per-item retry: only this row, not
-                                            // a global drain. Used to call
-                                            // handleRetryQueue() which kicked the
-                                            // entire backlog — confusing because
-                                            // clicking "Retry" on one row started
-                                            // hundreds of others. Now scoped to
-                                            // exactly this item via the new
-                                            // /api/imports/items/retry endpoint.
-                                            onClick={() =>
-                                              void handleRetrySingleItem(
-                                                importRow,
-                                                item
-                                              )
-                                            }
-                                            type="button"
-                                          >
-                                            {retryingItemId === item.id ? (
-                                              <>
-                                                <span className="spinner-sm" />{" "}
-                                                {tImpActions("retrying")}
-                                              </>
-                                            ) : (
-                                              tImpActions("retry_now")
+                                            {canReAdd && !editing && (
+                                              <button
+                                                className="pill-button"
+                                                onClick={() =>
+                                                  openChangeMatch(item, "readd")
+                                                }
+                                                type="button"
+                                              >
+                                                {tImpActions("re_add")}
+                                              </button>
                                             )}
-                                          </button>
-                                        )}
-                                        {canEditRetry && !editing && (
-                                          <button
-                                            className="pill-button"
-                                            onClick={() =>
-                                              handleRetryItem(importRow, item)
-                                            }
-                                            type="button"
-                                          >
-                                            {tImpActions("change_match")}
-                                          </button>
-                                        )}
-                                        {/* Escape hatch for rows the App Store search
+                                            {canQueueRetry && !editing && (
+                                              <button
+                                                className="pill-button"
+                                                disabled={
+                                                  retryingItemId === item.id ||
+                                                  retryingQueue
+                                                }
+                                                // Per-item retry: only this row, not
+                                                // a global drain. Used to call
+                                                // handleRetryQueue() which kicked the
+                                                // entire backlog — confusing because
+                                                // clicking "Retry" on one row started
+                                                // hundreds of others. Now scoped to
+                                                // exactly this item via the new
+                                                // /api/imports/items/retry endpoint.
+                                                onClick={() =>
+                                                  void handleRetrySingleItem(
+                                                    importRow,
+                                                    item
+                                                  )
+                                                }
+                                                type="button"
+                                              >
+                                                {retryingItemId === item.id ? (
+                                                  <>
+                                                    <span className="spinner-sm" />{" "}
+                                                    {tImpActions("retrying")}
+                                                  </>
+                                                ) : (
+                                                  tImpActions("retry_now")
+                                                )}
+                                              </button>
+                                            )}
+                                            {canEditRetry && !editing && (
+                                              <button
+                                                className="pill-button"
+                                                onClick={() =>
+                                                  handleRetryItem(
+                                                    importRow,
+                                                    item
+                                                  )
+                                                }
+                                                type="button"
+                                              >
+                                                {tImpActions("change_match")}
+                                              </button>
+                                            )}
+                                            {/* Escape hatch for rows the App Store search
                                       can't reach — Safari web clips, TestFlight
                                       betas, personal builds, sideloaded apps.
                                       Deep-links to the manual-apps editor with
@@ -1064,55 +1205,61 @@ export default function ImportHistorySection({
                                       common reason a Configurator row has no
                                       App Store match; users can flip the
                                       source on the next screen if needed. */}
-                                        {canEditRetry && !editing && (
-                                          <Link
-                                            className="pill-button"
-                                            href={{
-                                              pathname:
-                                                "/dashboard/manual-apps",
-                                              query: {
-                                                prefillName: displayQuery,
-                                              },
-                                            }}
-                                          >
-                                            {tImpActions("mark_manual_app")}
-                                          </Link>
-                                        )}
-                                        {editing && (
-                                          <button
-                                            className="pill-button pill-button-ghost"
-                                            disabled={applying}
-                                            onClick={closeChangeMatch}
-                                            type="button"
-                                          >
-                                            {tImpActions("cancel")}
-                                          </button>
-                                        )}
-                                      </div>
-
-                                      {editing && changeMatch && (
-                                        <div className="change-match-panel">
-                                          <div className="change-match-title">
-                                            {changeMatch.mode === "readd"
-                                              ? tImpChangeMatch("title_readd")
-                                              : tImpChangeMatch("title_change")}
+                                            {canEditRetry && !editing && (
+                                              <Link
+                                                className="pill-button"
+                                                href={{
+                                                  pathname:
+                                                    "/dashboard/manual-apps",
+                                                  query: {
+                                                    prefillName: displayQuery,
+                                                  },
+                                                }}
+                                              >
+                                                {tImpActions("mark_manual_app")}
+                                              </Link>
+                                            )}
+                                            {editing && (
+                                              <button
+                                                className="pill-button pill-button-ghost"
+                                                disabled={applying}
+                                                onClick={closeChangeMatch}
+                                                type="button"
+                                              >
+                                                {tImpActions("cancel")}
+                                              </button>
+                                            )}
                                           </div>
-                                          {/* Rate-limit banner — surfaces an active iTunes
+
+                                          {editing && changeMatch && (
+                                            <div className="change-match-panel">
+                                              <div className="change-match-title">
+                                                {changeMatch.mode === "readd"
+                                                  ? tImpChangeMatch(
+                                                      "title_readd"
+                                                    )
+                                                  : tImpChangeMatch(
+                                                      "title_change"
+                                                    )}
+                                              </div>
+                                              {/* Rate-limit banner — surfaces an active iTunes
                                         Search cooldown so a user staring at "0 results"
                                         understands it's Apple, not their typo. The
                                         onResume callback re-runs the same query the
                                         user already typed, so the auto-retry path
                                         feels like the search "just resumed" rather
                                         than requiring a manual click. */}
-                                          <RateLimitBanner
-                                            category="search"
-                                            onResume={() => {
-                                              if (changeMatch.query.trim()) {
-                                                void runChangeMatchSearch();
-                                              }
-                                            }}
-                                          />
-                                          {/* Two-field search to mirror the CSV
+                                              <RateLimitBanner
+                                                category="search"
+                                                onResume={() => {
+                                                  if (
+                                                    changeMatch.query.trim()
+                                                  ) {
+                                                    void runChangeMatchSearch();
+                                                  }
+                                                }}
+                                              />
+                                              {/* Two-field search to mirror the CSV
                                         import flow: the iTunes Search API
                                         accepts a developer/seller hint that
                                         re-ranks candidates, which is critical
@@ -1120,207 +1267,250 @@ export default function ImportHistorySection({
                                         or "Notes" where many apps share the
                                         title). Leaving Seller blank is fine —
                                         the server just ranks on name only. */}
-                                          <div className="change-match-search">
-                                            <label className="change-match-field">
-                                              <span className="change-match-label">
-                                                {tImpChangeMatch(
-                                                  "app_name_label"
-                                                )}
-                                              </span>
-                                              <input
-                                                className="change-match-input"
-                                                disabled={applying}
-                                                onChange={(event) =>
-                                                  setChangeMatch((prev) =>
-                                                    prev
-                                                      ? {
-                                                          ...prev,
-                                                          query:
-                                                            event.target.value,
-                                                          error: "",
-                                                        }
-                                                      : prev
-                                                  )
-                                                }
-                                                onKeyDown={(event) => {
-                                                  if (event.key === "Enter") {
-                                                    event.preventDefault();
-                                                    void runChangeMatchSearch();
+                                              <div className="change-match-search">
+                                                <label className="change-match-field">
+                                                  <span className="change-match-label">
+                                                    {tImpChangeMatch(
+                                                      "app_name_label"
+                                                    )}
+                                                  </span>
+                                                  <input
+                                                    className="change-match-input"
+                                                    disabled={applying}
+                                                    onChange={(event) =>
+                                                      setChangeMatch((prev) =>
+                                                        prev
+                                                          ? {
+                                                              ...prev,
+                                                              query:
+                                                                event.target
+                                                                  .value,
+                                                              error: "",
+                                                            }
+                                                          : prev
+                                                      )
+                                                    }
+                                                    onKeyDown={(event) => {
+                                                      if (
+                                                        event.key === "Enter"
+                                                      ) {
+                                                        event.preventDefault();
+                                                        void runChangeMatchSearch();
+                                                      }
+                                                    }}
+                                                    placeholder={tPh(
+                                                      "app_name_eg"
+                                                    )}
+                                                    type="text"
+                                                    value={changeMatch.query}
+                                                  />
+                                                </label>
+                                                <label className="change-match-field">
+                                                  <span className="change-match-label">
+                                                    {tImpChangeMatch(
+                                                      "seller_label"
+                                                    )}
+                                                  </span>
+                                                  <input
+                                                    className="change-match-input"
+                                                    disabled={applying}
+                                                    onChange={(event) =>
+                                                      setChangeMatch((prev) =>
+                                                        prev
+                                                          ? {
+                                                              ...prev,
+                                                              developer:
+                                                                event.target
+                                                                  .value,
+                                                              error: "",
+                                                            }
+                                                          : prev
+                                                      )
+                                                    }
+                                                    onKeyDown={(event) => {
+                                                      if (
+                                                        event.key === "Enter"
+                                                      ) {
+                                                        event.preventDefault();
+                                                        void runChangeMatchSearch();
+                                                      }
+                                                    }}
+                                                    placeholder={tPh(
+                                                      "developer_eg"
+                                                    )}
+                                                    type="text"
+                                                    value={
+                                                      changeMatch.developer
+                                                    }
+                                                  />
+                                                </label>
+                                                <button
+                                                  className="btn btn-secondary btn-sm change-match-search-btn"
+                                                  disabled={
+                                                    applying ||
+                                                    changeMatch.searching ||
+                                                    !changeMatch.query.trim()
                                                   }
-                                                }}
-                                                placeholder={tPh("app_name_eg")}
-                                                type="text"
-                                                value={changeMatch.query}
-                                              />
-                                            </label>
-                                            <label className="change-match-field">
-                                              <span className="change-match-label">
-                                                {tImpChangeMatch(
-                                                  "seller_label"
-                                                )}
-                                              </span>
-                                              <input
-                                                className="change-match-input"
-                                                disabled={applying}
-                                                onChange={(event) =>
-                                                  setChangeMatch((prev) =>
-                                                    prev
-                                                      ? {
-                                                          ...prev,
-                                                          developer:
-                                                            event.target.value,
-                                                          error: "",
-                                                        }
-                                                      : prev
-                                                  )
-                                                }
-                                                onKeyDown={(event) => {
-                                                  if (event.key === "Enter") {
-                                                    event.preventDefault();
-                                                    void runChangeMatchSearch();
+                                                  onClick={() =>
+                                                    void runChangeMatchSearch()
                                                   }
-                                                }}
-                                                placeholder={tPh(
-                                                  "developer_eg"
-                                                )}
-                                                type="text"
-                                                value={changeMatch.developer}
-                                              />
-                                            </label>
-                                            <button
-                                              className="btn btn-secondary btn-sm change-match-search-btn"
-                                              disabled={
-                                                applying ||
-                                                changeMatch.searching ||
-                                                !changeMatch.query.trim()
-                                              }
-                                              onClick={() =>
-                                                void runChangeMatchSearch()
-                                              }
-                                              type="button"
-                                            >
-                                              {changeMatch.searching ? (
-                                                <>
-                                                  <span className="spinner-sm" />{" "}
-                                                  {tImpChangeMatch("searching")}
-                                                </>
-                                              ) : (
-                                                tImpChangeMatch("search")
-                                              )}
-                                            </button>
-                                          </div>
+                                                  type="button"
+                                                >
+                                                  {changeMatch.searching ? (
+                                                    <>
+                                                      <span className="spinner-sm" />{" "}
+                                                      {tImpChangeMatch(
+                                                        "searching"
+                                                      )}
+                                                    </>
+                                                  ) : (
+                                                    tImpChangeMatch("search")
+                                                  )}
+                                                </button>
+                                              </div>
 
-                                          {changeMatch.error && (
-                                            <div className="import-item-error">
-                                              {changeMatch.error}
+                                              {changeMatch.error && (
+                                                <div className="import-item-error">
+                                                  {changeMatch.error}
+                                                </div>
+                                              )}
+
+                                              {changeMatch.results !== null &&
+                                                !changeMatch.searching &&
+                                                (changeMatch.results.length ===
+                                                0 ? (
+                                                  <div className="change-match-empty">
+                                                    {tImpChangeMatch("empty")}
+                                                  </div>
+                                                ) : (
+                                                  <ul className="change-match-results">
+                                                    {changeMatch.results.map(
+                                                      (candidate) => {
+                                                        const isCurrent =
+                                                          item.appId ===
+                                                            candidate.appleId ||
+                                                          item.removedAppId ===
+                                                            candidate.appleId;
+                                                        const isApplying =
+                                                          changeMatch.applyingAppleId ===
+                                                          candidate.appleId;
+                                                        return (
+                                                          <li
+                                                            className="change-match-result"
+                                                            key={
+                                                              candidate.appleId
+                                                            }
+                                                          >
+                                                            {candidate.iconUrl ? (
+                                                              <img
+                                                                alt=""
+                                                                className="change-match-icon"
+                                                                height={36}
+                                                                src={
+                                                                  candidate.iconUrl
+                                                                }
+                                                                width={36}
+                                                              />
+                                                            ) : (
+                                                              <div className="change-match-icon change-match-icon-empty" />
+                                                            )}
+                                                            <div className="change-match-result-body">
+                                                              <div className="change-match-result-name">
+                                                                {candidate.name}
+                                                              </div>
+                                                              <div className="change-match-result-dev">
+                                                                {
+                                                                  candidate.developer
+                                                                }
+                                                              </div>
+                                                              <a
+                                                                className="change-match-result-link"
+                                                                href={
+                                                                  candidate.url
+                                                                }
+                                                                rel="noopener noreferrer"
+                                                                target="_blank"
+                                                              >
+                                                                {tImpChangeMatch(
+                                                                  "view_app_store"
+                                                                )}
+                                                              </a>
+                                                            </div>
+                                                            <button
+                                                              className="pill-button"
+                                                              disabled={
+                                                                applying
+                                                              }
+                                                              onClick={() =>
+                                                                void applyChangeMatch(
+                                                                  importRow,
+                                                                  item,
+                                                                  candidate
+                                                                )
+                                                              }
+                                                              type="button"
+                                                            >
+                                                              {isApplying ? (
+                                                                <>
+                                                                  <span className="spinner-sm" />{" "}
+                                                                  {tImpChangeMatch(
+                                                                    "applying"
+                                                                  )}
+                                                                </>
+                                                              ) : isCurrent &&
+                                                                changeMatch.mode ===
+                                                                  "change" ? (
+                                                                tImpChangeMatch(
+                                                                  "rescrape"
+                                                                )
+                                                              ) : changeMatch.mode ===
+                                                                "readd" ? (
+                                                                tImpChangeMatch(
+                                                                  "re_add"
+                                                                )
+                                                              ) : (
+                                                                tImpChangeMatch(
+                                                                  "use_this"
+                                                                )
+                                                              )}
+                                                            </button>
+                                                          </li>
+                                                        );
+                                                      }
+                                                    )}
+                                                  </ul>
+                                                ))}
                                             </div>
                                           )}
-
-                                          {changeMatch.results !== null &&
-                                            !changeMatch.searching &&
-                                            (changeMatch.results.length ===
-                                            0 ? (
-                                              <div className="change-match-empty">
-                                                {tImpChangeMatch("empty")}
-                                              </div>
-                                            ) : (
-                                              <ul className="change-match-results">
-                                                {changeMatch.results.map(
-                                                  (candidate) => {
-                                                    const isCurrent =
-                                                      item.appId ===
-                                                        candidate.appleId ||
-                                                      item.removedAppId ===
-                                                        candidate.appleId;
-                                                    const isApplying =
-                                                      changeMatch.applyingAppleId ===
-                                                      candidate.appleId;
-                                                    return (
-                                                      <li
-                                                        className="change-match-result"
-                                                        key={candidate.appleId}
-                                                      >
-                                                        {candidate.iconUrl ? (
-                                                          <img
-                                                            alt=""
-                                                            className="change-match-icon"
-                                                            height={36}
-                                                            src={
-                                                              candidate.iconUrl
-                                                            }
-                                                            width={36}
-                                                          />
-                                                        ) : (
-                                                          <div className="change-match-icon change-match-icon-empty" />
-                                                        )}
-                                                        <div className="change-match-result-body">
-                                                          <div className="change-match-result-name">
-                                                            {candidate.name}
-                                                          </div>
-                                                          <div className="change-match-result-dev">
-                                                            {
-                                                              candidate.developer
-                                                            }
-                                                          </div>
-                                                          <a
-                                                            className="change-match-result-link"
-                                                            href={candidate.url}
-                                                            rel="noopener noreferrer"
-                                                            target="_blank"
-                                                          >
-                                                            {tImpChangeMatch(
-                                                              "view_app_store"
-                                                            )}
-                                                          </a>
-                                                        </div>
-                                                        <button
-                                                          className="pill-button"
-                                                          disabled={applying}
-                                                          onClick={() =>
-                                                            void applyChangeMatch(
-                                                              importRow,
-                                                              item,
-                                                              candidate
-                                                            )
-                                                          }
-                                                          type="button"
-                                                        >
-                                                          {isApplying ? (
-                                                            <>
-                                                              <span className="spinner-sm" />{" "}
-                                                              {tImpChangeMatch(
-                                                                "applying"
-                                                              )}
-                                                            </>
-                                                          ) : isCurrent &&
-                                                            changeMatch.mode ===
-                                                              "change" ? (
-                                                            tImpChangeMatch(
-                                                              "rescrape"
-                                                            )
-                                                          ) : changeMatch.mode ===
-                                                            "readd" ? (
-                                                            tImpChangeMatch(
-                                                              "re_add"
-                                                            )
-                                                          ) : (
-                                                            tImpChangeMatch(
-                                                              "use_this"
-                                                            )
-                                                          )}
-                                                        </button>
-                                                      </li>
-                                                    );
-                                                  }
-                                                )}
-                                              </ul>
-                                            ))}
-                                        </div>
-                                      )}
-                                    </li>
-                                  );
-                                })}
-                              </ul>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                )}
+                                {remainingCount > 0 && (
+                                  <div style={{ marginTop: 10 }}>
+                                    <button
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() =>
+                                        setItemLimitByImport((prev) => ({
+                                          ...prev,
+                                          [importRow.id]:
+                                            effectiveLimit + ITEMS_PAGE_SIZE,
+                                        }))
+                                      }
+                                      type="button"
+                                    >
+                                      {tImpHistory("show_more_items", {
+                                        count: Math.min(
+                                          remainingCount,
+                                          ITEMS_PAGE_SIZE
+                                        ),
+                                        remaining: remainingCount,
+                                      })}
+                                    </button>
+                                  </div>
+                                )}
+                              </>
                             );
                           })()
                         ) : /* Empty-state for expanded imports. Split into two

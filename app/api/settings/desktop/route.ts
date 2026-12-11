@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { requireMutationGuard } from "@/lib/api-guards";
 import { requestBodyErrorResponse } from "@/lib/request-body";
-import { getSetting, setSetting } from "@/lib/scheduler";
+import { getSetting, getSettingsMap, setSetting } from "@/lib/scheduler";
 import { readBoundedJson } from "@/lib/security";
 
 /**
@@ -103,10 +103,10 @@ const KEYS: Record<keyof DesktopSettings, string> = {
   zoom_level: "desktop_zoom_level",
 };
 
-function readSetting<K extends keyof DesktopSettings>(
-  key: K
+function decodeSetting<K extends keyof DesktopSettings>(
+  key: K,
+  raw: string
 ): DesktopSettings[K] {
-  const raw = getSetting(KEYS[key], "");
   const def = DEFAULTS[key];
   if (raw === "") {
     return def;
@@ -119,8 +119,6 @@ function readSetting<K extends keyof DesktopSettings>(
       ) as DesktopSettings[K];
     }
     case "global_shortcut":
-      // Trust the string as-is; the Rust side parses it as a Tauri
-      // accelerator and falls back to the default if malformed.
       return raw as DesktopSettings[K];
     case "theme_override":
       return (
@@ -135,7 +133,6 @@ function readSetting<K extends keyof DesktopSettings>(
       ) as DesktopSettings[K];
     }
     default:
-      // Boolean keys.
       return (raw === "true") as DesktopSettings[K];
   }
 }
@@ -192,19 +189,24 @@ function writeSetting<K extends keyof DesktopSettings>(
   }
 }
 
+const DESKTOP_SETTING_KEYS = Object.values(KEYS);
+
 function readAll(): DesktopSettings {
+  const map = getSettingsMap(DESKTOP_SETTING_KEYS);
+  const read = <K extends keyof DesktopSettings>(key: K) =>
+    decodeSetting(key, map.get(KEYS[key]) ?? "");
   return {
-    hide_dock: readSetting("hide_dock"),
-    launch_hidden: readSetting("launch_hidden"),
-    autostart: readSetting("autostart"),
-    native_notifications: readSetting("native_notifications"),
-    global_shortcut: readSetting("global_shortcut"),
-    require_unlock: readSetting("require_unlock"),
-    auto_lock_idle_minutes: readSetting("auto_lock_idle_minutes"),
-    theme_override: readSetting("theme_override"),
-    devtools_open: readSetting("devtools_open"),
-    tray_visible: readSetting("tray_visible"),
-    zoom_level: readSetting("zoom_level"),
+    hide_dock: read("hide_dock"),
+    launch_hidden: read("launch_hidden"),
+    autostart: read("autostart"),
+    native_notifications: read("native_notifications"),
+    global_shortcut: read("global_shortcut"),
+    require_unlock: read("require_unlock"),
+    auto_lock_idle_minutes: read("auto_lock_idle_minutes"),
+    theme_override: read("theme_override"),
+    devtools_open: read("devtools_open"),
+    tray_visible: read("tray_visible"),
+    zoom_level: read("zoom_level"),
   };
 }
 
@@ -229,8 +231,9 @@ function serialise(s: DesktopSettings): Record<string, unknown> {
 
 function markDesktopRuntimeIfTrusted(req: NextRequest): void {
   if (
-    process.env.PRIVACYTRACKER_RUNTIME === "desktop" ||
-    req.headers.get("x-privacytracker-runtime") === "desktop"
+    (process.env.PRIVACYTRACKER_RUNTIME === "desktop" ||
+      req.headers.get("x-privacytracker-runtime") === "desktop") &&
+    getSetting("runtime_environment", "") !== "desktop"
   ) {
     setSetting("runtime_environment", "desktop");
   }

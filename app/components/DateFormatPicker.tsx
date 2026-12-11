@@ -22,7 +22,10 @@ import {
   describeDateFormat,
   normaliseDateFormat,
 } from "@/lib/date-format";
-import { broadcastDateFormat } from "@/lib/date-format-hook";
+import {
+  broadcastDateFormat,
+  fetchDateFormatShared,
+} from "@/lib/date-format-hook";
 
 export default function DateFormatPicker() {
   const t = useTranslations("date_format");
@@ -55,19 +58,11 @@ export default function DateFormatPicker() {
 
   useEffect(() => {
     let live = true;
-    fetch("/api/date-format")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body: { mode?: string } | null) => {
-        if (!live) {
-          return;
-        }
-        setMode(normaliseDateFormat(body?.mode ?? null));
-      })
-      .catch(() => {
-        if (live) {
-          setMode(DATE_FORMAT_DEFAULT);
-        }
-      });
+    void fetchDateFormatShared().then((next) => {
+      if (live) {
+        setMode(next);
+      }
+    });
     return () => {
       live = false;
     };
