@@ -38,7 +38,7 @@
   },
   "verdict_picker": {
     "title": "What do you want to do with {appName}?",
-    "sub": "Your decision goes in your audit notes — and travels in any recommendation bundle you export. You can change your mind any time.",
+    "sub": "Your decision goes in your audit notes and travels in any recommendation bundle you export. You can change your mind any time.",
     "imported_aria": "Recommendations from others",
     "imported_title": "Recommendations",
     "imported_friend_fallback": "A friend",
@@ -326,7 +326,9 @@
     "data_used_to_track_you": "Data Used to Track You",
     "data_not_linked_to_you_desc": "Data the app collects but says is not tied back to your identity, usually because direct identifiers are removed before collection.",
     "data_linked_to_you_desc": "Data the app can connect back to you, such as through your account, device, contact details, user ID, or another identifier.",
-    "data_used_to_track_you_desc": "Data the app or its partners use to recognize you across other companies' apps, websites, offline data sources, or data brokers."
+    "data_used_to_track_you_desc": "Data the app or its partners use to recognize you across other companies' apps, websites, offline data sources, or data brokers.",
+    "data_not_collected": "Data Not Collected",
+    "data_not_collected_desc": "The developer declares that this app collects no data at all."
   },
   "category": {
     "contact_info": "Contact Info",
@@ -459,8 +461,8 @@
     "welcome": {
       "eyebrow": "Welcome",
       "headline": "What would you like to do?",
-      "subhead": "Pick anything that fits — you can choose more than one.",
-      "subhead_long": "Pick anything that fits — you can choose more than one, and change it later in Settings.",
+      "subhead": "Pick anything that fits. You can choose more than one.",
+      "subhead_long": "Pick anything that fits. You can choose more than one, and change it later in Settings.",
       "skip": "Skip for now",
       "next": "Next",
       "back": "Back",
@@ -486,7 +488,7 @@
       },
       "cleanup": {
         "title": "Clean up my phone",
-        "body": "Spot the apps that take the most and clear out what you don't need — the ones worth a look come first, with a hand to remove them."
+        "body": "Spot the apps that take the most and clear out what you don't need. The ones worth a look come first, with a hand to remove them."
       },
       "help": {
         "title": "Help a friend",
@@ -1538,7 +1540,7 @@
     },
     "review_mismatches": {
       "title": "Deal with apps that cross your line",
-      "body": "We flag what goes further than you allowed — keep, replace, or remove each one."
+      "body": "We flag what goes further than you allowed, so you can keep, replace or remove each one."
     },
     "compare_two_apps": {
       "title": "Compare two apps side by side",
@@ -1930,6 +1932,8 @@
   },
   "stats": {
     "page_title": "Statistics",
+    "export_csv": "Export CSV",
+    "export_json": "Export JSON",
     "subs": {
       "most_collected": "How many apps collect each type of data",
       "recent_changes": "Latest privacy label updates detected",
@@ -1976,8 +1980,8 @@
     "tile_a11y_label": "Has Accessibility Labels",
     "filter_accessibility": "Accessibility",
     "empty_no_data": "No data yet. Add apps to see data breakdown.",
-    "empty_no_changes": "No changes recorded yet.",
-    "empty_no_changes_sub": "Re-sync your apps to start tracking.",
+    "empty_no_changes": "No label changes since your first scan.",
+    "empty_no_changes_sub": "New label changes will appear here after your next sync.",
     "empty_no_a11y_changes": "No accessibility label changes in the recent feed.",
     "empty_no_privacy_changes": "No privacy label changes in the recent feed.",
     "empty_no_apps_evaluated": "No apps evaluated yet.",
@@ -1998,9 +2002,6 @@
       "filter_hide_no_categories_title": "Hide apps with no privacy categories collected",
       "prev_page_aria": "Previous page of apps",
       "next_page_aria": "Next page of apps",
-      "swatch_not_linked": "Not linked to you",
-      "swatch_linked": "Linked to you",
-      "swatch_track": "Used to track you",
       "swatch_exceeds_profile": "Exceeds your Privacy Profile",
       "no_pref_aria": "No preference set",
       "severity_legend_aria": "Severity colour key",
@@ -2146,13 +2147,14 @@
     "empty_no_data_post": " to see their privacy breakdown here.",
     "empty_no_match": "No matching results",
     "sensitive_category_title": "This category is particularly sensitive",
-    "preview_hint_tap": "Tap to view",
+    "preview_hint_tap": "Show apps",
     "preview_show_all_aria": "Show all {count, plural, one {# app} other {# apps}} in {label}",
     "card_app_count": "{count, plural, one {# app} other {# apps}}",
     "sensitive_chip": "sensitive"
   },
   "shortlist": {
     "page_title": "Shortlist",
+    "match_row_allowed": "you allow <allow>{allowed}</allow>",
     "subtitle_empty": "Alternatives you save from Compare will appear here.",
     "subtitle_with_counts": "{count, plural, one {# alternative across} other {# alternatives across}} {appsCount, plural, one {# app} other {# apps}}.",
     "download_md": "↓ Download .md",
@@ -2310,7 +2312,6 @@
     "shortlist_add": "+ Shortlist",
     "slot_label_tracked": "Tracked",
     "slot_label_preview": "Preview",
-    "chip_no_data_collected": "Data Not Collected",
     "chip_no_details_provided": "No details provided",
     "chip_no_details_chip_title_alt": "Apple shows \"No Details Provided\" — the developer hasn't submitted privacy labels yet",
     "read_privacy_policy": "Read privacy policy ↗",
@@ -2376,9 +2377,6 @@
       "source_attribution": "Source: Apple App Store privacy labels",
       "fetching": "Fetching privacy data…",
       "no_labels": "No privacy labels available",
-      "tier_not_linked": "Not linked",
-      "tier_linked": "Linked to you",
-      "tier_tracking": "Used to track",
       "kicker_not_linked": "UNLINKED CATEGORIES",
       "kicker_linked": "LINKED CATEGORIES",
       "kicker_tracking": "TRACKED CATEGORIES",
@@ -2933,7 +2931,7 @@
       "shortcut_suffix": "for shortcuts",
       "dismiss_aria": "Dismiss shortcut hint",
       "definitions_title": "What do the App Store privacy labels mean?",
-      "definitions_label": "Apple label Definitions",
+      "definitions_label": "Apple label definitions",
       "about_title": "About privacytracker",
       "about_label": "About"
     }
@@ -3001,9 +2999,9 @@
       "all_apps": "All apps",
       "high_severity": "High severity",
       "by_category": "By category",
-      "review_kicker": "⚡ Changes to review",
-      "stale_kicker": "🕰 Stale apps",
-      "activity_kicker": "📡 This week's activity",
+      "review_kicker": "Changes to review",
+      "stale_kicker": "Stale apps",
+      "activity_kicker": "This week's activity",
       "review_sub": "Apple updated the {summary} on {count, plural, one {# tracked app} other {# tracked apps}}. Tap through to see what shifted.",
       "stale_sub_elevated": "These apps haven't been re-synced in over a month. Developers update their privacy disclosures often — re-sync to surface any changes since you last looked.",
       "stale_sub_short": "Haven't been re-synced in over a month — their privacy labels may have shifted.",
@@ -3014,20 +3012,17 @@
       "cleanup_sub_loved_one": "These apps track them across other apps or link a lot of data to their identity. Open each one to decide what to recommend.",
       "cleanup_sub_guardian": "These apps track your child across other apps or link a lot of data to their identity. Open each one to decide whether to keep or remove it.",
       "watchlist_sub_loved_one": "Apps that track them across other apps, or link a lot of data to their identity. This is a reference list. Nothing to action right now.",
-      "risk_chip_unlinked": "{count} unlinked",
-      "risk_chip_linked": "{count} linked",
-      "risk_chip_track": "{count} track",
       "risk_see_all": "See all apps sorted by risk →",
       "review_change_count": "{count, plural, one {# change} other {# changes}}",
       "replace_kicker": "Consider replacing",
       "replace_sub": "These apps go further than your privacy profile allows. Open one to see which categories mismatch, and decide whether to keep, replace, or delete.",
       "replace_mismatch_count": "{count, plural, one {# mismatch} other {# mismatches}}",
       "replace_more": "+{count} more on the <link>apps page</link> (look for the warning badge).",
-      "cleanup_kicker": "🧹 Candidates for clean-up",
+      "cleanup_kicker": "Candidates for clean-up",
       "cleanup_sub": "These apps track you across other apps or collect a lot of data linked to your identity. Open each one to decide whether to keep or delete.",
-      "family_kicker": "👪 Review these with your family",
+      "family_kicker": "Review these with your family",
       "family_sub": "Apps with strong tracking signals. Open one to see exactly what it collects — useful to go through with your kids.",
-      "watchlist_kicker": "👁 Your watchlist",
+      "watchlist_kicker": "Your watchlist",
       "watchlist_sub": "Apps that track you across other apps, or collect a lot of data linked to your identity. This is a reference list — nothing to action right now."
     },
     "row_meta": {
@@ -3228,8 +3223,9 @@
     "syncing": "Syncing…",
     "sync_n_apps": "{count, plural, one {Sync # app} other {Sync # apps}}",
     "sync_all": "Sync All",
+    "header_group_aria": "Library tools",
     "custom_apps": "Custom apps",
-    "compare": "Compare…",
+    "compare": "Compare",
     "cancel_compare": "Cancel compare",
     "mode_toggle_queue": "Review queue",
     "mode_toggle_queue_title": "Walk through the filtered apps one by one and pick a verdict for each.",
@@ -3240,9 +3236,9 @@
     "compare_title_on": "Cancel compare — clears the current selection",
     "add_apps": "+ Add Apps",
     "freshness": {
-      "today": "Today",
-      "yesterday": "Yesterday",
-      "days_ago": "{count}d ago"
+      "today": "Synced today",
+      "yesterday": "Synced yesterday",
+      "days_ago": "Synced {count}d ago"
     },
     "sort": {
       "highest_risk": "Highest Risk",
@@ -3286,9 +3282,6 @@
     "selected_for_compare_aria": "Selected for comparison (slot {slot})",
     "privacy_profile_aria": "Privacy profile: {description}",
     "n_categories_aria": "{count, plural, one {# category} other {# categories}}",
-    "track_chip_title": "{count, plural, one {# category used to track you across other apps/sites} other {# categories used to track you across other apps/sites}}",
-    "linked_chip_title": "{count, plural, one {# category linked to your identity} other {# categories linked to your identity}}",
-    "unlinked_chip_title": "{count, plural, one {# category collected but not linked to you} other {# categories collected but not linked to you}}",
     "remove_app_title": "Remove {name} from tracking",
     "remove_app_aria": "Remove {name} from tracking",
     "open_custom_aria": "Open {name} in custom apps",
@@ -3480,10 +3473,7 @@
       "no_categories": "No privacy categories collected.",
       "top_categories_label": "Top categories collected",
       "more_categories": "+ {count} more",
-      "no_data": "Custom app — no privacy data available.",
-      "chip_tracking": "{count} tracking",
-      "chip_linked": "{count} linked",
-      "chip_unlinked": "{count} unlinked"
+      "no_data": "Custom app — no privacy data available."
     },
     "actions": {
       "uninstall": "Remove",
@@ -3724,14 +3714,23 @@
     "kind_category": "Category",
     "connections": "{count, plural, one {# connection} other {# connections}}"
   },
-  "privacy_profile_tier_short": {
+  "label_class": {
     "not_collected": "Not collected",
     "not_linked": "Not linked",
-    "linked": "Linked",
-    "tracking": "Tracking"
+    "linked": "Linked to you",
+    "tracking": "Tracks you",
+    "count_not_collected": "<num>{count}</num> not collected",
+    "count_not_linked": "<num>{count}</num> not linked",
+    "count_linked": "<num>{count}</num> linked to you",
+    "count_tracking": "{count, plural, one {<num>#</num> tracks you} other {<num>#</num> track you}}",
+    "title_count_not_collected": "{count, plural, one {# category not collected} other {# categories not collected}}",
+    "title_count_not_linked": "{count, plural, one {# category collected but not linked to you} other {# categories collected but not linked to you}}",
+    "title_count_linked": "{count, plural, one {# category linked to your identity} other {# categories linked to your identity}}",
+    "title_count_tracking": "{count, plural, one {# category used to track you across other apps and sites} other {# categories used to track you across other apps and sites}}"
   },
   "privacy_profile_mismatch_sentence": {
-    "template": "{category}: {observed} (you allow {allowed} at most)"
+    "template": "{category}: {observed} (you allow {allowed} at most)",
+    "template_rich": "{category}: <obs>{observed}</obs> (you allow <allow>{allowed}</allow> at most)"
   },
   "profile_badge": {
     "no_profile_label": "No profile",
@@ -3842,9 +3841,9 @@
       "accessibility": "Accessibility",
       "ai_policy": "AI Policy",
       "change_history": "Change History",
-      "categories_badge": "({count, plural, one {# category} other {# categories}})",
-      "features_badge": "({count, plural, one {# feature} other {# features}})",
-      "no_features": "(none declared)",
+      "categories_badge": "{count, plural, one {# category} other {# categories}}",
+      "features_badge": "{count, plural, one {# feature} other {# features}}",
+      "no_features": "none declared",
       "policy_summary_ready": "summary ready",
       "policy_not_summarised": "not summarised",
       "policy_no_link": "no policy link"
@@ -3889,11 +3888,11 @@
     "review_sub_with_since": "Across {events, plural, one {# sync event} other {# sync events}} since you last reviewed on {date}",
     "review_sub_no_since": "Across {events, plural, one {# sync event} other {# sync events}}",
     "review_marking": "Marking…",
-    "review_mark_done": "✓ Mark as reviewed",
+    "review_mark_done": "Mark as reviewed",
     "review_dismissing": "Dismissing…",
-    "review_dismiss": "✕ Dismiss",
+    "review_dismiss": "Dismiss",
     "review_snoozing": "Snoozing…",
-    "review_remind_later": "🔔 Remind me later ▾",
+    "review_remind_later": "Remind me later",
     "policy_kicker": "Developer Privacy Policy",
     "policy_rescraping": "Rescraping…",
     "policy_rescrape": "↻ Rescrape policy",
@@ -3912,8 +3911,8 @@
     "policy_change_kicker": "What changed",
     "whats_new_kicker": "What's New",
     "tab_compare": "Compare",
-    "tab_compare_vs": "vs. another app",
-    "tab_sync_count": "{count, plural, one {(# sync)} other {(# syncs)}}",
+    "tab_compare_vs": "another app",
+    "tab_sync_count": "{count, plural, one {# sync} other {# syncs}}",
     "policy_phase": {
       "working": "Working…",
       "fetch": "Fetching policy",
@@ -4047,8 +4046,8 @@
       "dashboard": "Dashboard"
     },
     "date_compact": {
-      "today": "Today",
-      "yesterday": "Yesterday",
+      "today": "today",
+      "yesterday": "yesterday",
       "days_ago": "{count, plural, one {# day ago} other {# days ago}}"
     },
     "toasts": {
@@ -4187,7 +4186,7 @@
     "a11y_profile_key_tier_missing": "· {count} missing",
     "back_to": "← Back to {label}",
     "synced_relative": "Synced {relative}",
-    "changes_to_review": "⚡ {count, plural, one {# change to review} other {# changes to review}}",
+    "changes_to_review": "{count, plural, one {# change to review} other {# changes to review}}",
     "released_title": "Released {date}",
     "updated_relative": "Updated {relative}",
     "first_seen": "First seen {date}",
@@ -5423,7 +5422,7 @@
     },
     "privacy_profile_card": {
       "toggle_title": "Use a privacy profile",
-      "hint_on": "On — apps are compared to your preferences and mismatches are flagged.",
+      "hint_on": "On. Apps are compared to your preferences and mismatches are flagged.",
       "hint_off": "Off — apps are shown as-is with no comparison.",
       "saved_count": "{count, plural, one {✓ Saved · # category compared} other {✓ Saved · # categories compared}}",
       "unsaved_no_profile": "No profile set — apps are shown without comparison.",
@@ -5435,7 +5434,7 @@
     },
     "accessibility_profile_card": {
       "toggle_title": "Use an accessibility profile",
-      "hint_on": "On — apps are compared to your accessibility needs and mismatches are flagged.",
+      "hint_on": "On. Apps are compared to your accessibility needs and mismatches are flagged.",
       "hint_off": "Off — apps are shown as-is with no accessibility comparison.",
       "saved_count": "{count, plural, one {✓ Saved · # feature compared} other {✓ Saved · # features compared}}",
       "unsaved_no_profile": "No profile set — apps are shown without accessibility comparison.",

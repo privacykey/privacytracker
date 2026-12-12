@@ -15,7 +15,7 @@
 //! offset paging is deterministic across requests. Apps sharing a name
 //! therefore come back in a planner-decided order from the bare endpoint and
 //! a defined one from the paged endpoint — and the two backends bundle
-//! DIFFERENT SQLite versions (rusqlite 3.46.0, better-sqlite3 3.53.2), so
+//! DIFFERENT SQLite versions (rusqlite 3.54.1, better-sqlite3 3.53.2), so
 //! "both run SQLite" is not an argument that the planner agrees. Keeping the
 //! SQL byte-identical is what makes it agree in practice; adding a tiebreak
 //! to the Rust side alone would guarantee it does not.

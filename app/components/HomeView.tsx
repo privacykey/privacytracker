@@ -43,12 +43,7 @@ import {
 } from "../../lib/dashboard-layout";
 import { categoryLabel as i18nCategoryLabel } from "../../lib/i18n-meta";
 import type { PrimaryPurpose } from "../../lib/onboarding-purpose";
-import { CATEGORY_META } from "../../lib/privacy-meta";
-import {
-  type AppMismatchSummary,
-  describeWorstMismatchLocalised,
-  TIER_META,
-} from "../../lib/privacy-profile";
+import type { AppMismatchSummary } from "../../lib/privacy-profile";
 import {
   DASHBOARD_RELATIVE_TIERS,
   formatRelativeTime,
@@ -76,7 +71,8 @@ import BackgroundModeCallout from "./BackgroundModeCallout";
 import { DashboardLayoutLock } from "./DashboardLayoutLock";
 import { withScopeParam } from "./DeviceScopeProvider";
 import { FocusGoalLabels, FocusOverview } from "./FocusOverview";
-import PrivacyTypeIcon from "./PrivacyTypeIcon";
+import { CategoryIcon, Icon, type IconName } from "./icons/Icon";
+import LabelClassChip from "./LabelClassChip";
 import { useTaskCenter } from "./TaskCenter";
 import Toast from "./Toast";
 
@@ -1216,12 +1212,12 @@ function LayoutEditorFooterLink() {
 
 // /welcome purpose icons for the strip. Includes `custom` (a strip can
 // surface an advanced focus that maps to no single purpose card).
-const FOCUS_STRIP_ICONS: Record<PrimaryPurpose, string> = {
-  monitor: "🔍",
-  cleanup: "🧹",
-  help: "🧭",
-  guardian: "👪",
-  custom: "⚙️",
+const FOCUS_STRIP_ICONS: Record<PrimaryPurpose, IconName> = {
+  monitor: "search",
+  cleanup: "brush",
+  help: "compass",
+  guardian: "users",
+  custom: "settings",
 };
 
 function FocusStrip({
@@ -1239,7 +1235,7 @@ function FocusStrip({
   return (
     <div className="focus-strip" data-tour="focus-card" role="note">
       <span aria-hidden="true" className="focus-strip-icon">
-        {FOCUS_STRIP_ICONS[purpose]}
+        <Icon name={FOCUS_STRIP_ICONS[purpose]} size={18} />
       </span>
       <div className="focus-strip-body">
         <div className="focus-strip-label">{t("label")}</div>
@@ -1459,7 +1455,7 @@ function ManualAppsBanner({
   return (
     <div className="manual-apps-banner" role="note">
       <div aria-hidden="true" className="manual-apps-banner-icon">
-        🔖
+        <Icon name="bookmark" size={20} />
       </div>
       <div className="manual-apps-banner-body">
         <div className="manual-apps-banner-title">{t("title")}</div>
@@ -1607,7 +1603,7 @@ function Hero({
         aria-hidden="true"
         className="home-hero-icon home-hero-icon-attention"
       >
-        ⚡
+        <Icon name="zap" size={22} />
       </div>
       <div className="home-hero-body">
         <h1 className="home-hero-title">
@@ -1723,6 +1719,7 @@ function ReviewSection({
       <div className="home-section-header">
         <h2 className="home-section-title">
           <span className="home-section-kicker">
+            <Icon className="home-section-kicker-icon" name="zap" size={16} />
             {tSections("review_kicker")}
           </span>
         </h2>
@@ -1812,7 +1809,7 @@ function ConsiderReplacingSection({
   apps: AppMismatchSummary[];
 }) {
   const tCategory = useTranslations("category");
-  const tTier = useTranslations("privacy_profile_tier_short");
+  const tLabelClass = useTranslations("label_class");
   const tMismatch = useTranslations("privacy_profile_mismatch_sentence");
   const tBadge = useTranslations("profile_badge");
   const tSections = useTranslations("dashboard.sections");
@@ -1827,7 +1824,7 @@ function ConsiderReplacingSection({
   return (
     <section className="home-section profile-replace-section" id={id}>
       <div className="profile-replace-section-title">
-        <span aria-hidden>🛡</span>
+        <Icon className="home-section-kicker-icon" name="shield" size={16} />
         {tSections("replace_kicker")}
         <span className="home-section-count" style={{ marginLeft: 6 }}>
           {tSections("watchlist_count", { count: apps.length })}
@@ -1840,24 +1837,26 @@ function ConsiderReplacingSection({
       <div className="profile-replace-list">
         {visible.map((entry) => {
           const top = entry.mismatch.mismatches[0];
-          // Fallback description in the (practically impossible) case where
-          // the mismatch array is empty — we only surface apps with count>0,
-          // so the localised mismatch helper should rarely return null.
-          const desc =
-            describeWorstMismatchLocalised(
-              entry.mismatch,
-              (key) => i18nCategoryLabel(tCategory, key),
-              (key) => tTier(key),
-              (key, values) => tMismatch(key, values)
-            ) ??
-            tBadge("mismatches_description", { count: entry.mismatch.count });
-          // The tier chip colour mirrors the worst observed tier. We reuse
-          // the existing severity-* classes from globals.css (via TIER_META)
-          // so the palette stays consistent with every other privacy surface.
-          const tierCls = top ? TIER_META[top.observed].severityCls : "";
-          const topCategory = top
-            ? (CATEGORY_META[top.category]?.icon ?? "•")
-            : "•";
+          // The sentence names the worst observed class and the user's
+          // ceiling with the shared chip, so both read in the same words
+          // and colours as every other surface. The count fallback covers
+          // the (practically impossible) empty mismatch array: only apps
+          // with count > 0 are surfaced here.
+          const desc = top
+            ? tMismatch.rich("template_rich", {
+                category:
+                  i18nCategoryLabel(tCategory, top.category) ?? top.category,
+                observed: tLabelClass(top.observed),
+                allowed: tLabelClass(top.allowed),
+                obs: () => (
+                  <LabelClassChip labelClass={top.observed} size="sm" />
+                ),
+                allow: () => (
+                  <LabelClassChip labelClass={top.allowed} size="sm" />
+                ),
+              })
+            : tBadge("mismatches_description", { count: entry.mismatch.count });
+          const topCategory = top?.category ?? null;
           return (
             <Link
               className="profile-replace-row"
@@ -1877,18 +1876,13 @@ function ConsiderReplacingSection({
                 />
               ) : (
                 <div aria-hidden className="profile-replace-row-icon">
-                  <span style={{ fontSize: 22 }}>{topCategory}</span>
+                  <CategoryIcon category={topCategory} size={20} />
                 </div>
               )}
               <div className="profile-replace-row-body">
                 <div className="profile-replace-row-name">{entry.appName}</div>
                 <div className="profile-replace-row-desc">{desc}</div>
               </div>
-              {tierCls && (
-                <span aria-hidden className={`risk-chip ${tierCls}`}>
-                  {top ? <PrivacyTypeIcon tier={top.observed} /> : null}
-                </span>
-              )}
               <span className="profile-replace-row-count">
                 {tSections("replace_mismatch_count", {
                   count: entry.mismatch.count,
@@ -1968,7 +1962,20 @@ function RiskSection({
     >
       <div className="home-section-header">
         <h2 className="home-section-title">
-          <span className="home-section-kicker">{kicker}</span>
+          <span className="home-section-kicker">
+            <Icon
+              className="home-section-kicker-icon"
+              name={
+                variant === "cleanup"
+                  ? "brush"
+                  : variant === "family"
+                    ? "users"
+                    : "eye"
+              }
+              size={16}
+            />
+            {kicker}
+          </span>
           <span className="home-section-count">{count}</span>
         </h2>
         <p className="home-section-sub">{sub}</p>
@@ -1986,24 +1993,19 @@ function RiskSection({
               <div className="home-row-title">{app.name}</div>
               <div className="home-row-sub">
                 {app.unlinkedCount > 0 && (
-                  <span className="home-row-chip home-row-chip-unlinked">
-                    <PrivacyTypeIcon tier="not_linked" />
-                    {tSections("risk_chip_unlinked", {
-                      count: app.unlinkedCount,
-                    })}
-                  </span>
+                  <LabelClassChip
+                    count={app.unlinkedCount}
+                    labelClass="not_linked"
+                  />
                 )}
                 {app.linkedCount > 0 && (
-                  <span className="home-row-chip home-row-chip-linked">
-                    <PrivacyTypeIcon tier="linked" />
-                    {tSections("risk_chip_linked", { count: app.linkedCount })}
-                  </span>
+                  <LabelClassChip count={app.linkedCount} labelClass="linked" />
                 )}
                 {app.trackCount > 0 && (
-                  <span className="home-row-chip home-row-chip-track">
-                    <PrivacyTypeIcon tier="tracking" />
-                    {tSections("risk_chip_track", { count: app.trackCount })}
-                  </span>
+                  <LabelClassChip
+                    count={app.trackCount}
+                    labelClass="tracking"
+                  />
                 )}
               </div>
             </div>
@@ -2058,6 +2060,11 @@ function StaleSection({
       <div className="home-section-header">
         <h2 className="home-section-title">
           <span className="home-section-kicker">
+            <Icon
+              className="home-section-kicker-icon"
+              name="history"
+              size={16}
+            />
             {tSections("stale_kicker")}
           </span>
         </h2>
@@ -2120,6 +2127,11 @@ function ActivitySection({ activity }: { activity: RecentActivityEntry[] }) {
       <div className="home-section-header">
         <h2 className="home-section-title">
           <span className="home-section-kicker">
+            <Icon
+              className="home-section-kicker-icon"
+              name="activity"
+              size={16}
+            />
             {tSections("activity_kicker")}
           </span>
         </h2>
