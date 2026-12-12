@@ -4674,7 +4674,7 @@
       "audit_pdf_coming_soon": "⬇ Audit bundle (PDF) — coming soon"
     },
     "companion_card": {
-      "scope_note": "A paired phone can read your app list, each app's labels and history, and the change feed. Some of your setup comes with them, including your verdicts, your privacy and accessibility profiles, who the app is set up for, and which devices each app is on. It can't change anything, and it can't open Settings, backups, exports or the device list.",
+      "scope_note": "A paired phone can read your app list, each app's labels, policy summaries and history, and the change feed. Some of your setup comes with them, including your verdicts, your privacy and accessibility profiles, who privacytracker is set up for, and which devices each app is on. It can't change anything, and it can't open Settings, backups, exports or the device list.",
       "instance_name_label": "Name phones see",
       "instance_name_hint": "The iPhone app shows this name. It starts as this Mac's name, or \"privacytracker server\" on a server; change it before you make a code. Phones already paired pick up a new name the next time they check in.",
       "save": "Save",
