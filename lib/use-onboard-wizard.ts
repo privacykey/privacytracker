@@ -50,10 +50,13 @@ import { type TaskHandle, useTaskCenter } from "@/app/components/TaskCenter";
 import {
   type AIProvider,
   getAiModelOptions,
+  isProviderDefaultModel,
+  normalizeAiBaseUrl,
   normalizeAiProvider,
   providerRequiresApiKey,
   resolveDefaultBaseUrl,
   resolveDefaultModel,
+  upgradeRetiredModel,
 } from "@/lib/ai-config";
 import {
   extractAppNamesFromOcr,
@@ -1236,7 +1239,17 @@ export function useOnboardWizard({
           apiKey: data.ai_api_key ?? "",
           baseUrl:
             (data.ai_base_url ?? "") || resolveDefaultBaseUrl(nextProvider),
-          model: (data.ai_model ?? "") || resolveDefaultModel(nextProvider),
+          model: upgradeRetiredModel(
+            nextProvider,
+            (data.ai_model ?? "") || resolveDefaultModel(nextProvider),
+            nextProvider === "disabled"
+              ? ""
+              : normalizeAiBaseUrl(
+                  (data.ai_base_url ?? "") ||
+                    resolveDefaultBaseUrl(nextProvider),
+                  nextProvider
+                )
+          ),
           summarizeOnImport: data.ai_summarize_on_import === "true",
         };
 
@@ -5271,7 +5284,11 @@ export function useOnboardWizard({
     const previousDefaultModel = resolveDefaultModel(aiProvider);
     const previousDefaultBaseUrl = resolveDefaultBaseUrl(aiProvider);
 
-    if (!aiModel || aiModel === previousDefaultModel) {
+    if (
+      !aiModel ||
+      aiModel === previousDefaultModel ||
+      isProviderDefaultModel(aiProvider, aiModel)
+    ) {
       setAiModel(resolveDefaultModel(nextProvider));
     }
 

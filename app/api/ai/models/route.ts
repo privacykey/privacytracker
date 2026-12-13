@@ -9,6 +9,11 @@ import {
   providerRequiresApiKey,
   resolveDefaultBaseUrl,
 } from "../../../../lib/ai-config";
+import {
+  connectionFailureMessage,
+  isTransportFailure,
+  transportErrorText,
+} from "../../../../lib/ai-connection-errors";
 import { resolveSubmittedApiKey } from "../../../../lib/ai-submitted-key";
 import {
   adminTokenRequiredForRequest,
@@ -144,10 +149,9 @@ export async function POST(request: Request) {
     const models = await discoverModels({ provider, baseUrl, apiKey });
     return NextResponse.json({ ok: true, models });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({
       ok: false,
-      message: friendlyNetworkMessage(message),
+      message: connectionFailureMessage(transportErrorText(error), baseUrl),
     });
   }
 }
@@ -171,14 +175,23 @@ async function discoverModels({
 
   // custom: try OpenAI-compatible /models first; if that fails or is empty,
   // fall back to Ollama's native /api/tags. Ollama users often run the server
-  // on the root (http://localhost:11434) without /v1.
+  // on the root (http://localhost:11434) without /v1. A host that could not
+  // be reached at all is reported instead: /api/tags is on the same host,
+  // and an empty list would read as "the server has no models".
+  let primaryError: unknown = null;
   const primary = await fetchOpenAiCompatibleModels({
     baseUrl,
     apiKey,
     provider,
-  }).catch(() => [] as DiscoveredModel[]);
+  }).catch((error: unknown) => {
+    primaryError = error;
+    return [] as DiscoveredModel[];
+  });
   if (primary.length > 0) {
     return primary;
+  }
+  if (primaryError && isTransportFailure(transportErrorText(primaryError))) {
+    throw primaryError;
   }
 
   const fallback = await fetchOllamaTags({ baseUrl }).catch(
@@ -355,23 +368,4 @@ function isLikelyOpenAiTextModel(id: string): boolean {
 
 function anthropicApiRoot(baseUrl: string): string {
   return baseUrl.replace(/\/v1\/?$/i, "").replace(/\/+$/, "");
-}
-
-function friendlyNetworkMessage(message: string): string {
-  if (/aborted|timeout/i.test(message)) {
-    return "Timed out reaching the endpoint.";
-  }
-  if (/ECONNREFUSED|refused/i.test(message)) {
-    return "Connection refused — is the server running?";
-  }
-  if (/ENOTFOUND|getaddrinfo/i.test(message)) {
-    return "Hostname not found.";
-  }
-  if (/certificate|SSL|TLS/i.test(message)) {
-    return "TLS/SSL error — check the base URL and certificates.";
-  }
-  if (/fetch failed/i.test(message)) {
-    return "Could not reach the endpoint.";
-  }
-  return message;
 }

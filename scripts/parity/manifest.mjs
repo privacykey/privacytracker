@@ -879,6 +879,29 @@ export const READS = [
     name: "policy bulk status",
     path: "/api/policy/sync-all",
   },
+  // The MCP-summary reads. The setting is off in the read fixture, so the
+  // queue, the instructions and the source answer their 409 here; the
+  // policy-MCP oracle covers them switched on.
+  {
+    route: "/api/policy/mcp",
+    name: "MCP summaries status",
+    path: "/api/policy/mcp",
+  },
+  {
+    route: "/api/policy/mcp/queue",
+    name: "MCP summary queue while off",
+    path: "/api/policy/mcp/queue?limit=5",
+  },
+  {
+    route: "/api/policy/mcp/instructions",
+    name: "MCP summary instructions while off",
+    path: "/api/policy/mcp/instructions",
+  },
+  {
+    route: "/api/policy/mcp/source",
+    name: "MCP policy source while off",
+    path: "/api/policy/mcp/source?appId=1&contentHash=abc&page=1",
+  },
 
   // -- imports
   { route: "/api/imports", name: "imports", path: "/api/imports" },
@@ -1411,6 +1434,36 @@ export const MUTATIONS = [
     method: "POST",
     path: "/api/migration-flow/consume",
     after: "/api/settings",
+  },
+  // -- MCP summaries: on, a submission the validator refuses, then off.
+  {
+    route: "/api/policy/mcp",
+    name: "turn MCP summaries on",
+    method: "PUT",
+    path: "/api/policy/mcp",
+    body: { enabled: true },
+    after: "/api/policy/mcp",
+  },
+  {
+    route: "/api/policy/mcp/summary",
+    name: "MCP summary refused by the validator",
+    method: "POST",
+    path: "/api/policy/mcp/summary",
+    body: {
+      appId: "1",
+      contentHash: "abc",
+      model: "parity-model",
+      summary: {},
+    },
+    after: "/api/policy/mcp/queue",
+  },
+  {
+    route: "/api/policy/mcp",
+    name: "turn MCP summaries off",
+    method: "PUT",
+    path: "/api/policy/mcp",
+    body: { enabled: false },
+    after: "/api/policy/mcp",
   },
   {
     route: "/api/activity/queue-session",

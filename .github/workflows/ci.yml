@@ -620,6 +620,19 @@ jobs:
           node --conditions=react-server --import tsx core/scripts/extract-ai-routes-cases.mjs
           git diff --exit-code -- core/tests/fixtures/ai-routes-cases.json
 
+      - name: Policy MCP oracle is current
+        # Runs the real route handlers under app/api/policy/mcp/ (the
+        # setting, the queue, the instructions, the paged source and the
+        # summary submission) over requests as an MCP client sends them,
+        # with a frozen clock and counted ids and nonces. Records the
+        # response on the wire, every write with its transaction markers and
+        # five tables. A diff means lib/policy-mcp.ts, one of those routes or
+        # the shared summary write changed and core/src/server/policy_mcp.rs
+        # has not been ported to match.
+        run: |
+          node --conditions=react-server --import tsx core/scripts/extract-policy-mcp-cases.mjs
+          git diff --exit-code -- core/tests/fixtures/policy-mcp-cases.json
+
       - name: Policy runner oracle is current
         # Runs the real runBulkPolicySync through POST /api/policy/sync-all
         # (buffered and as an NDJSON stream), directly as the deferred

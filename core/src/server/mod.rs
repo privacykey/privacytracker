@@ -83,6 +83,9 @@ mod operations_tests;
 mod osinfo;
 mod policy;
 mod policy_ai;
+mod policy_mcp;
+#[cfg(test)]
+mod policy_mcp_tests;
 mod policy_runner;
 #[cfg(test)]
 mod policy_runner_tests;
@@ -729,6 +732,27 @@ fn routes() -> Router<AppState> {
         )
         .route("/api/ai/test", post(routes_writes::ai_test_post))
         .route("/api/ai/models", post(routes_writes::ai_models_post))
+        // The MCP-summary routes, all through the write framework.
+        .route(
+            "/api/policy/mcp",
+            get(routes_writes::policy_mcp_get).put(routes_writes::policy_mcp_put),
+        )
+        .route(
+            "/api/policy/mcp/queue",
+            get(routes_writes::policy_mcp_queue_get),
+        )
+        .route(
+            "/api/policy/mcp/instructions",
+            get(routes_writes::policy_mcp_instructions_get),
+        )
+        .route(
+            "/api/policy/mcp/source",
+            get(routes_writes::policy_mcp_source_get),
+        )
+        .route(
+            "/api/policy/mcp/summary",
+            post(routes_writes::policy_mcp_summary_post),
+        )
         .route("/api/policy/version/{id}", get(routes_policy::version))
         .route(
             "/api/policy/version/{id}/diff",

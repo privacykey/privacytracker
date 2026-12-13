@@ -390,6 +390,7 @@ pub fn routes() -> &'static [RouteSpec] {
         routes.extend(leftover_routes());
         routes.extend(policy_routes());
         routes.extend(ai_routes());
+        routes.extend(policy_mcp_routes());
         routes.extend(device_routes());
         routes
     })
@@ -965,6 +966,45 @@ fn ai_routes() -> Vec<RouteSpec> {
     ]
 }
 
+/// The MCP-summary routes — see `policy_mcp.rs`. The reads go through the
+/// framework too, so every route answers its 409 from `precheck` while the
+/// setting is off; only the submission limits itself.
+fn policy_mcp_routes() -> Vec<RouteSpec> {
+    use super::policy_mcp::{
+        INSTRUCTIONS, QUEUE, SOURCE, STATUS, SUMMARY, SUMMARY_BODY_LIMIT, TOGGLE_BODY_LIMIT,
+    };
+    let read = |path: &'static str| RouteSpec {
+        path,
+        method: Method::GET,
+        body_limit: None,
+        guard: Guard::None,
+    };
+    vec![
+        read(STATUS),
+        RouteSpec {
+            path: STATUS,
+            method: Method::PUT,
+            body_limit: Some(TOGGLE_BODY_LIMIT),
+            guard: Guard::None,
+        },
+        read(QUEUE),
+        read(INSTRUCTIONS),
+        read(SOURCE),
+        RouteSpec {
+            path: SUMMARY,
+            method: Method::POST,
+            body_limit: Some(SUMMARY_BODY_LIMIT),
+            guard: Guard::Rate {
+                prefix: "policy.mcp.summary",
+                limit: 60,
+                message: "Rate limit exceeded for MCP summaries. Try again shortly.",
+                per_param: false,
+                retry_after: true,
+            },
+        },
+    ]
+}
+
 /// Phase 4, batch 6 — see `webhook_writes.rs`. The webhook test has no
 /// guard of its own; the gate's origin check is what stands in front of
 /// it, as for the audit-bundle import.
@@ -1219,6 +1259,10 @@ pub fn precheck(
         ("/api/ai/test", _) | ("/api/ai/models", _) | ("/api/ai/policy-sample", _) => {
             super::routes_ai::precheck(w, ids, limiter, headers, spec, &actor, now)?;
         }
+        // The MCP-summary routes refuse while their setting is off.
+        _ if super::policy_mcp::handles(spec) => {
+            super::policy_mcp::precheck(w.conn, spec)?;
+        }
         _ => {}
     }
     Ok(actor)
@@ -1329,6 +1373,9 @@ pub fn perform(
     }
     if super::device_writes::handles(spec) {
         return super::device_writes::perform(&mut cx, req, actor);
+    }
+    if super::policy_mcp::handles(spec) {
+        return super::policy_mcp::perform(&mut cx, req);
     }
     match (spec.path, &spec.method) {
         ("/api/date-format", &Method::POST) => date_format(&mut cx, req.body),
@@ -1798,11 +1845,10 @@ fn settings(cx: &mut Cx, body: BodyOutcome, actor: &Actor) -> Response {
             }
         }
         if !pending.is_empty() {
-            let tx = cx
-                .w
-                .conn
-                .unchecked_transaction()
-                .map_err(|e| e.to_string())?;
+            let tx =
+                cx.w.conn
+                    .unchecked_transaction()
+                    .map_err(|e| e.to_string())?;
             cx.w.mark("BEGIN");
             let write_res = (|| -> Result<(), String> {
                 for (key, value) in &pending {
@@ -2439,11 +2485,10 @@ fn overrides_post(cx: &mut Cx, body: BodyOutcome) -> Response {
             } else {
                 active_focus_json(cx)
             };
-            let tx = cx
-                .w
-                .conn
-                .unchecked_transaction()
-                .map_err(|e| e.to_string())?;
+            let tx =
+                cx.w.conn
+                    .unchecked_transaction()
+                    .map_err(|e| e.to_string())?;
             cx.w.mark("BEGIN");
             let body = (|| -> Result<(), String> {
                 cx.w.run(CLEAR_ALL_OVERRIDES, vec![]).map(drop)?;

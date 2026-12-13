@@ -14,6 +14,19 @@ Going forward, changes are recorded here as they land.
 
 ### Added
 
+- Privacy-policy summaries can be written by the model in your MCP client
+  (Claude Desktop, ChatGPT, Cursor and others) instead of an AI provider
+  you hold an API key for. Turn on "Summarise with your MCP client" in
+  Settings → AI summaries and set up
+  [pt-mcp](https://github.com/privacykey/pt-mcp) with
+  `PRIVACYTRACKER_MCP_ALLOW_WRITES=1`. privacytracker still fetches each
+  policy; the client reads the text page by page, writes the summary and
+  sends it back, and privacytracker checks it strictly before storing it.
+  It works beside any provider and is only offered policies still waiting
+  for a summary. The AI Policy tab labels these summaries as written by
+  your MCP client, and a policy with no provider set up says it is
+  waiting for your MCP client instead of asking you to configure one. Off
+  by default.
 - The Wayback history import finds more of an app's history, in the
   desktop app and the Docker image. It now looks up the US App Store page
   first whatever storefront the app was added from, because privacy labels
@@ -28,6 +41,24 @@ Going forward, changes are recorded here as they land.
 
 ### Changed
 
+- AI policy summaries work with current models again. Settings → AI
+  summaries now lists OpenAI's GPT-6 models (GPT-6 Luna is the new
+  default), Claude Haiku, Sonnet and Opus 5.5 (Claude Haiku 5.5 is the new
+  default), and current local models for Ollama (gemma4:e4b is the new
+  default). Every Claude model the list used to offer has been retired by
+  Anthropic and answered "not found". A saved model the provider has
+  retired, or shuts down within weeks (Claude 3.x and 4.x up to Sonnet
+  4.5, GPT-5, GPT-4o and GPT-4.1), is now used as the replacement the
+  provider names, and Settings shows it; behind a gateway or proxy the
+  saved name is left alone. Claude requests use structured output instead
+  of a forced tool call, which current Claude models refuse, think at
+  medium effort, and may use up to 16,000 output tokens, thinking
+  included; a reply cut off at that limit, or a policy Claude declines to
+  summarise, is now reported as such instead of as a JSON error. OpenAI
+  requests no longer send a temperature, which OpenAI's reasoning models
+  refuse. Guardian-mode summaries work on OpenAI again: its strict
+  structured output refused the schema. You can still type any model your
+  provider serves.
 - A UI polish pass over the dashboard, apps grid, app detail, privacy
   map, stats, settings and welcome screens, scored against GitHub, the
   App Store and the Catalyst demo by three reviewer models. One line-icon
@@ -124,6 +155,19 @@ Going forward, changes are recorded here as they land.
 
 ### Fixed
 
+- Settings → AI summaries says why an "Own Model" server on your network
+  can't be reached. Test connection and the model list now name the host
+  they tried and what to check: nothing listening on the port (a
+  llama.cpp server must be started with `--host 0.0.0.0` to accept other
+  computers), no route to the machine (on a Mac, Privacy & Security →
+  Local Network may be blocking the app), no answer before the timeout
+  (often a firewall), or a server that answered 404 and probably isn't
+  OpenAI-compatible at that path. Before, these all read "Could not reach
+  the endpoint", and the model list showed an unreachable server as one
+  with no models. The Base URL field shows the address that will be
+  called once `http://` and `/v1` are filled in, and a server that offers
+  a single model, as llama.cpp does, has that model picked for you. The
+  macOS app now explains its local network access in the system prompt.
 - Backup restore refuses active App Store, Wayback, policy and import work,
   including work started while the backup is uploading. Both backends keep
   the current database intact until those writers finish.

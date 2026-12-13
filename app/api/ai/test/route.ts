@@ -9,6 +9,11 @@ import {
   providerRequiresApiKey,
   resolveDefaultBaseUrl,
 } from "../../../../lib/ai-config";
+import {
+  connectionFailureMessage,
+  statusFailureMessage,
+  transportErrorText,
+} from "../../../../lib/ai-connection-errors";
 import { resolveSubmittedApiKey } from "../../../../lib/ai-submitted-key";
 import {
   adminTokenRequiredForRequest,
@@ -142,10 +147,9 @@ export async function POST(request: Request) {
     const latencyMs = Date.now() - started;
     return NextResponse.json({ ...result, latencyMs });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({
       ok: false,
-      message: friendlyNetworkMessage(message),
+      message: connectionFailureMessage(transportErrorText(error), baseUrl),
       latencyMs: Date.now() - started,
     });
   }
@@ -170,13 +174,15 @@ async function testProvider({
   }
 
   // openai + custom both expose an OpenAI-compatible /models endpoint.
-  return pingOpenAiCompatible({ baseUrl, apiKey });
+  return pingOpenAiCompatible({ provider, baseUrl, apiKey });
 }
 
 async function pingOpenAiCompatible({
+  provider,
   baseUrl,
   apiKey,
 }: {
+  provider: "openai" | "custom";
   baseUrl: string;
   apiKey: string;
 }): Promise<{
@@ -206,7 +212,7 @@ async function pingOpenAiCompatible({
     return {
       ok: false,
       status: response.status,
-      message: statusMessage(response.status),
+      message: statusFailureMessage(response.status, provider, baseUrl),
     };
   }
 
@@ -266,7 +272,7 @@ async function pingAnthropic({
     return {
       ok: false,
       status: response.status,
-      message: statusMessage(response.status),
+      message: statusFailureMessage(response.status, "anthropic", baseUrl),
     };
   }
 
@@ -291,45 +297,9 @@ async function pingAnthropic({
   };
 }
 
-// Status-only failure text. We deliberately do NOT include any of the remote
-// endpoint's response body: reflecting it would turn this endpoint into an
-// internal-service fingerprinting / port-scanning oracle (the remote could be
-// a loopback/LAN target the user pointed us at). The HTTP status alone is
-// enough to tell the user what to fix.
-function statusMessage(status: number): string {
-  if (status === 401) {
-    return "Unauthorized — check your API key.";
-  }
-  if (status === 403) {
-    return "Forbidden — API key does not have access to this endpoint.";
-  }
-  if (status === 404) {
-    return "Not found — double-check the base URL.";
-  }
-  if (status === 429) {
-    return "Rate limited — try again shortly.";
-  }
-  return `Endpoint returned HTTP ${status}.`;
-}
-
-function friendlyNetworkMessage(message: string): string {
-  if (/aborted|timeout/i.test(message)) {
-    return "Timed out reaching the endpoint.";
-  }
-  if (/ECONNREFUSED|refused/i.test(message)) {
-    return "Connection refused — is the server running at this URL?";
-  }
-  if (/ENOTFOUND|getaddrinfo/i.test(message)) {
-    return "Hostname not found — check the base URL.";
-  }
-  if (/certificate|SSL|TLS/i.test(message)) {
-    return "TLS/SSL error — check the base URL and certificates.";
-  }
-  if (/fetch failed/i.test(message)) {
-    return "Could not reach the endpoint.";
-  }
-  return message;
-}
+// Failure text is status-only (lib/ai-connection-errors.ts): reflecting
+// the remote body would turn this endpoint into an internal-service
+// fingerprinting / port-scanning oracle.
 
 function anthropicApiRoot(baseUrl: string): string {
   return baseUrl.replace(/\/v1\/?$/i, "").replace(/\/+$/, "");

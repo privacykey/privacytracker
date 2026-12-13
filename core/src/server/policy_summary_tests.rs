@@ -194,7 +194,12 @@ impl Hop for Canned {
                 self.clock
                     .fetch_add(reply["advance"].as_i64().unwrap_or(TICK), Ordering::SeqCst);
             }
-            canned_reply(reply)
+            // undici's `cause.code`, which only a request asking for the
+            // transport's detail reports (`Request::transport_detail`).
+            canned_reply(reply).map_err(|error| match reply["code"].as_str() {
+                Some(code) if outgoing.transport_detail => format!("{error} ({code})"),
+                _ => error,
+            })
         })
     }
 }

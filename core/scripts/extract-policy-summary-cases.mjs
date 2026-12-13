@@ -350,7 +350,7 @@ const anthropicTool = (name, input) =>
     id: "msg_fixture",
     type: "message",
     role: "assistant",
-    model: "claude-3-5-haiku-latest",
+    model: "claude-haiku-5-5",
     content: [
       { type: "text", text: "Here is the analysis." },
       { type: "tool_use", id: "toolu_fixture", name, input },
@@ -363,10 +363,43 @@ const anthropicText = (...texts) =>
     id: "msg_fixture",
     type: "message",
     role: "assistant",
-    model: "claude-3-5-haiku-latest",
+    model: "claude-haiku-5-5",
     content: texts.map((text) => ({ type: "text", text })),
     stop_reason: "end_turn",
     usage: { input_tokens: 1200, output_tokens: 400 },
+  });
+// What a current Claude model returns for `output_config.format`: a
+// thinking block with its text omitted, then the JSON as one text block.
+const anthropicStructured = (value) =>
+  json({
+    id: "msg_fixture",
+    type: "message",
+    role: "assistant",
+    model: "claude-haiku-5-5",
+    content: [
+      { type: "thinking", thinking: "", signature: "sig_fixture" },
+      { type: "text", text: JSON.stringify(value) },
+    ],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 1200, output_tokens: 900 },
+  });
+// A Claude reply that ended early: cut off at max_tokens mid-JSON, or a
+// refusal with its category.
+const anthropicStopped = (stopReason, extra = {}) =>
+  json({
+    id: "msg_fixture",
+    type: "message",
+    role: "assistant",
+    model: "claude-haiku-5-5",
+    content: [
+      { type: "thinking", thinking: "", signature: "sig_fixture" },
+      ...(stopReason === "max_tokens"
+        ? [{ type: "text", text: '{"overview":"The policy' }]
+        : []),
+    ],
+    stop_reason: stopReason,
+    ...extra,
+    usage: { input_tokens: 1200, output_tokens: 16000 },
   });
 // An OpenAI-compatible event stream: the content split into `pieces`
 // deltas, then `[DONE]`, cut into transport chunks of `size` bytes (so a
@@ -1158,7 +1191,63 @@ try {
     replies: [sse(MODEL_SUMMARY)],
   });
 
-  // ── Anthropic: a forced tool call ──
+  // ── Anthropic: structured output ──
+  await sync("Anthropic answers with structured output", {
+    setup: [app(), analysis(), ...aiSettings({ provider: "anthropic" })],
+    replies: [anthropicStructured(MODEL_SUMMARY)],
+  });
+  await sync("a retired Anthropic model is called as its successor", {
+    setup: [
+      app(),
+      analysis(),
+      ...aiSettings({
+        provider: "anthropic",
+        model: "claude-3-7-sonnet-latest",
+      }),
+    ],
+    replies: [anthropicStructured(MODEL_SUMMARY)],
+  });
+  await sync("a retired Anthropic model is left alone behind a gateway", {
+    setup: [
+      app(),
+      analysis(),
+      ...aiSettings({
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        baseUrl: "https://gateway.example",
+      }),
+    ],
+    replies: [anthropicStructured(MODEL_SUMMARY)],
+  });
+  await sync("Anthropic stopping at max_tokens is named", {
+    setup: [
+      app(),
+      analysis(),
+      ...aiSettings({ provider: "anthropic", debug: true }),
+    ],
+    replies: [anthropicStopped("max_tokens")],
+  });
+  await sync("an Anthropic refusal is named with its category", {
+    setup: [app(), analysis(), ...aiSettings({ provider: "anthropic" })],
+    replies: [
+      anthropicStopped("refusal", {
+        stop_details: {
+          type: "refusal",
+          category: "cyber",
+          explanation: "Declined.",
+        },
+      }),
+    ],
+  });
+  await sync("a retired OpenAI model is called as its replacement", {
+    setup: [
+      app(),
+      analysis(),
+      ...aiSettings({ provider: "openai", model: "gpt-5-mini" }),
+    ],
+    replies: [sse(MODEL_SUMMARY)],
+  });
+  // A proxy may still answer with a tool call; it parses the same.
   await sync("Anthropic answers with its tool", {
     setup: [
       app(),
@@ -1402,7 +1491,7 @@ try {
       provider: "anthropic",
       apiKey: "sk-ant-fixture",
       baseUrl: "https://api.anthropic.com",
-      model: "claude-3-5-haiku-latest",
+      model: "claude-haiku-5-5",
       label: "Anthropic",
     },
     audience: "guardian",
@@ -1685,6 +1774,25 @@ try {
       replies: [openaiJson(MODEL_SUMMARY)],
     }
   );
+
+  // ── With MCP submissions on, a summary with no provider is the client's ──
+  // Appended after every other case, so none of their recordings move. The
+  // status stays needs_ai_config, but its error says the summary is waiting
+  // for the user's MCP client rather than asking for a provider.
+  await sync("with MCP submissions on, no provider waits for the MCP client", {
+    setup: [
+      app(),
+      analysis(),
+      setting("policy_mcp_submissions_enabled", "true"),
+    ],
+  });
+  await sync("with MCP submissions on, a kept summary waits for the client", {
+    setup: [
+      app(),
+      keptWithoutProvider(),
+      setting("policy_mcp_submissions_enabled", "true"),
+    ],
+  });
 
   const text = `${JSON.stringify({ cases }, null, 2)}\n`;
   const stray = text

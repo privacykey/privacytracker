@@ -35,7 +35,7 @@ const REQUEST = { appId: APP_ID, appName: APP_NAME, policyUrl: POLICY_URL };
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 // The model configured once the provider is complete. The summary on the
 // tab was made by another.
-const MODEL = "gpt-4.1-mini";
+const MODEL = "gpt-6-luna";
 const SUMMARY_MODEL = "gpt-4o";
 const NEEDS_CONFIG_ERROR =
   "Configure an AI provider in Settings to enable privacy-policy summaries.";

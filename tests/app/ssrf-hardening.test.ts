@@ -174,8 +174,8 @@ test("AI test route never echoes the remote endpoint's response body", async () 
 
   const body = (await res.json()) as { ok?: boolean; message?: string };
   assert.equal(body.ok, false);
-  // Generic, status-derived message — none of the internal body leaks out.
-  assert.match(body.message ?? "", /Unauthorized/);
+  // Status-derived message — none of the internal body leaks out.
+  assert.match(body.message ?? "", /wants an API key/);
   assert.doesNotMatch(body.message ?? "", /nginx|admin-panel|abcd1234|banner/i);
 });
 

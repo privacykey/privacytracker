@@ -32,6 +32,32 @@ export const POLICY_ANALYSIS_STATUSES = [
 export type PolicyAnalysisStatus = (typeof POLICY_ANALYSIS_STATUSES)[number];
 
 /**
+ * `app_settings` key that lets the user's MCP client write policy summaries
+ * (`/api/policy/mcp/*`). `'true'` or `'false'`; off unless set.
+ */
+export const POLICY_MCP_SETTING_KEY = "policy_mcp_submissions_enabled";
+
+/** The stored error of a summary owed to the MCP client (`needs_ai_config`). */
+export const POLICY_MCP_WAITING_ERROR =
+  "Waiting for your MCP client to summarise this policy.";
+
+/** A summary an MCP client wrote is stored with `model = 'mcp:<name>'`. */
+export const POLICY_MCP_MODEL_PREFIX = "mcp:";
+
+/**
+ * The client-reported model name of a summary an MCP client wrote, or null
+ * for a summary privacytracker's own provider made.
+ */
+export function mcpSummaryClientName(
+  model: string | null | undefined
+): string | null {
+  if (typeof model !== "string" || !model.startsWith(POLICY_MCP_MODEL_PREFIX)) {
+    return null;
+  }
+  return model.slice(POLICY_MCP_MODEL_PREFIX.length) || null;
+}
+
+/**
  * Whether the summarise phase will summarise an analysis from the text
  * stored on it: a clean capture whose summary is owed, or, on a forced
  * run (every run the AI Policy tab starts is one), a capture already

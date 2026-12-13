@@ -30,7 +30,7 @@ const APP_NAME = "AI Error Fixture";
 const POLICY_URL = "https://example.com/privacy-ai-error-test";
 const REQUEST = { appId: APP_ID, appName: APP_NAME, policyUrl: POLICY_URL };
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
-const MODEL = "gpt-4.1-mini";
+const MODEL = "gpt-6-luna";
 
 // The latest clean capture, stored by the fetch the failed run summarised.
 const STORED_TEXT = "We collect your email address to run the service. "

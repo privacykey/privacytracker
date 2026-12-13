@@ -323,31 +323,49 @@ fn mentions(message: &str, words: &[&str]) -> bool {
     words.iter().any(|w| lowered.contains(w))
 }
 
-/// The words the two model-list routes put to a failed fetch. The model
-/// list says less than the connection test on two of them.
-fn friendly_network_message(message: &str, terse: bool) -> String {
-    let text = if mentions(message, &["aborted", "timeout"]) {
-        "Timed out reaching the endpoint."
+/// `isTransportFailure` (lib/ai-connection-errors.ts): the request never
+/// got an HTTP answer, so another request to the same host would fail the
+/// same way.
+fn is_transport_failure(message: &str) -> bool {
+    message == "fetch failed"
+        || message.starts_with("fetch failed (")
+        || message == outbound::TIMEOUT_MESSAGE
+}
+
+/// `endpointHost`: `host:port` of the base URL, as `URL.host` writes it.
+fn endpoint_host(base_url: &str) -> String {
+    match url::Url::parse(base_url) {
+        Ok(u) => match (u.host_str(), u.port()) {
+            (Some(host), Some(port)) => format!("{host}:{port}"),
+            (Some(host), None) if !host.is_empty() => host.to_string(),
+            _ => base_url.to_string(),
+        },
+        Err(_) => base_url.to_string(),
+    }
+}
+
+/// `connectionFailureMessage`: what the connection test and the model list
+/// say when the endpoint could not be reached, naming the host tried and
+/// what to check.
+fn connection_failure_message(message: &str, base_url: &str) -> String {
+    let host = endpoint_host(base_url);
+    if mentions(message, &["aborted", "timeout", "etimedout"]) {
+        format!("Timed out reaching {host}. Check the address and that the server is up. For a machine on your network, also check its firewall allows connections to this port.")
     } else if mentions(message, &["econnrefused", "refused"]) {
-        if terse {
-            "Connection refused — is the server running?"
-        } else {
-            "Connection refused — is the server running at this URL?"
-        }
-    } else if mentions(message, &["enotfound", "getaddrinfo"]) {
-        if terse {
-            "Hostname not found."
-        } else {
-            "Hostname not found — check the base URL."
-        }
-    } else if mentions(message, &["certificate", "ssl", "tls"]) {
-        "TLS/SSL error — check the base URL and certificates."
+        format!("Connection refused by {host}: nothing is listening on that port. Check the server is running and the port is right. A server on another machine must listen on the network, not only on 127.0.0.1 (llama.cpp: --host 0.0.0.0; Ollama: OLLAMA_HOST=0.0.0.0).")
+    } else if mentions(message, &["ehostunreach", "enetunreach"]) {
+        format!("No route to {host}. Check the machine is on and the address is right. On a Mac, also check that System Settings → Privacy & Security → Local Network allows privacytracker (or, for a dev server, the terminal running it).")
+    } else if mentions(message, &["enotfound", "getaddrinfo", "eai_again"]) {
+        "Hostname not found — check the base URL.".to_string()
+    } else if mentions(message, &["econnreset"]) {
+        format!("{host} closed the connection. Check whether the server expects https:// rather than http:// (or the other way round).")
+    } else if mentions(message, &["cert", "ssl", "tls", "eproto"]) {
+        "TLS/SSL error — check the base URL and certificates.".to_string()
     } else if mentions(message, &["fetch failed"]) {
-        "Could not reach the endpoint."
+        format!("Could not reach {host}.")
     } else {
-        return message.to_string();
-    };
-    text.to_string()
+        message.to_string()
+    }
 }
 
 /// A model-list request: bounded, never following a redirect, and allowed
@@ -359,6 +377,7 @@ fn list_request(url: String, headers: Vec<(String, String)>) -> Request {
         timeout_ms: LIST_TIMEOUT_MS,
         follow_redirects: false,
         allow_private_hosts: true,
+        transport_detail: true,
         ..Request::apple(url, &[], AI_RESPONSE_MAX_BYTES, LIST_TIMEOUT_MS)
     }
 }
@@ -401,14 +420,23 @@ fn item_text(item: &Value, key: &str) -> String {
 
 // ── POST /api/ai/test ────────────────────────────────────────────────
 
-/// `statusMessage`: status-only, never the endpoint's own words, so the
-/// route cannot become a way to read an internal service.
-fn status_message(status: u16) -> String {
-    match status {
-        401 => "Unauthorized — check your API key.".to_string(),
-        403 => "Forbidden — API key does not have access to this endpoint.".to_string(),
-        404 => "Not found — double-check the base URL.".to_string(),
-        429 => "Rate limited — try again shortly.".to_string(),
+/// `statusFailureMessage`: status-only, never the endpoint's own words,
+/// so the route cannot become a way to read an internal service. A custom
+/// endpoint gets the wrong-address and wrong-key answers spelled out.
+fn status_failure_message(status: u16, provider: &str, base_url: &str) -> String {
+    match (provider, status) {
+        ("custom", 404) => format!(
+            "Reached {}, but {base_url}/models answered 404. Is this an OpenAI-compatible server? Ollama, llama.cpp, LM Studio, vLLM and LocalAI serve their API under /v1.",
+            endpoint_host(base_url)
+        ),
+        ("custom", 401 | 403) => format!(
+            "{} wants an API key. Tick “My endpoint requires an API key” and enter the key the server was started with.",
+            endpoint_host(base_url)
+        ),
+        (_, 401) => "Unauthorized — check your API key.".to_string(),
+        (_, 403) => "Forbidden — API key does not have access to this endpoint.".to_string(),
+        (_, 404) => "Not found — double-check the base URL.".to_string(),
+        (_, 429) => "Rate limited — try again shortly.".to_string(),
         _ => format!("Endpoint returned HTTP {status}."),
     }
 }
@@ -467,7 +495,10 @@ async fn test_connection(
             if !(200..300).contains(&reply.status) {
                 result.insert("ok".into(), json!(false));
                 result.insert("status".into(), json!(reply.status));
-                result.insert("message".into(), json!(status_message(reply.status)));
+                result.insert(
+                    "message".into(),
+                    json!(status_failure_message(reply.status, provider, &base_url)),
+                );
             } else {
                 let count = parse_body(&reply.body).ok().and_then(|payload| {
                     array_at(&payload, "data")
@@ -498,7 +529,7 @@ async fn test_connection(
         }
         Err(message) => json_ok(&json!({
             "ok": false,
-            "message": friendly_network_message(&message, false),
+            "message": connection_failure_message(&message, &base_url),
             "latencyMs": clock.now() - started,
         })),
     }
@@ -723,23 +754,20 @@ async fn list_models(db: &mut dyn DbAccess, fetcher: &dyn Fetcher, body: BodyOut
         "anthropic" => anthropic_models(fetcher, &base_url, &api_key).await,
         "openai" => openai_compatible_models(fetcher, &base_url, &api_key, provider).await,
         // A custom endpoint: the OpenAI-compatible list, or when that fails
-        // or is empty, Ollama's own; neither failure is reported.
-        _ => {
-            let primary = openai_compatible_models(fetcher, &base_url, &api_key, provider)
-                .await
-                .unwrap_or_default();
-            if primary.is_empty() {
-                Ok(ollama_tags(fetcher, &base_url).await.unwrap_or_default())
-            } else {
-                Ok(primary)
-            }
-        }
+        // or is empty, Ollama's own, whose failure is not reported. A host
+        // that could not be reached at all is: `/api/tags` is on the same
+        // host, and an empty list would read as "no models".
+        _ => match openai_compatible_models(fetcher, &base_url, &api_key, provider).await {
+            Ok(primary) if !primary.is_empty() => Ok(primary),
+            Err(error) if is_transport_failure(&error) => Err(error),
+            _ => Ok(ollama_tags(fetcher, &base_url).await.unwrap_or_default()),
+        },
     };
     match discovered {
         Ok(models) => json_ok(&json!({ "ok": true, "models": models })),
         Err(message) => json_ok(&json!({
             "ok": false,
-            "message": friendly_network_message(&message, true),
+            "message": connection_failure_message(&message, &base_url),
         })),
     }
 }
