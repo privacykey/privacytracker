@@ -26,6 +26,10 @@ import {
   useState,
 } from "react";
 import type { FlagValue } from "@/lib/feature-flag-rules";
+import {
+  devMenuServerReadSuperseded,
+  supersedeDevMenuServerRead,
+} from "../../lib/dev-menu-opt-in";
 import { getFlagUsage } from "../../lib/feature-flag-usage";
 import { useResolvedFlag } from "../../lib/use-flag-bundle";
 import { useModalFocus } from "../../lib/use-modal-focus";
@@ -311,6 +315,11 @@ export default function DevOptionsFeatureFlagPanel() {
   // Server-side merge. If the API reports `enabled: true` and our
   // local cache disagreed (typical on a fresh Tauri origin), flip the
   // toggle on and broadcast so DevMenu sees the change too.
+  //
+  // Only while nothing here has chosen yet. A reply that arrives after
+  // the user flipped the switch was read before that flip's POST, and
+  // applying it would turn the switch back on behind them
+  // (lib/dev-menu-opt-in.ts).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -320,7 +329,11 @@ export default function DevOptionsFeatureFlagPanel() {
           throw new Error(`HTTP ${res.status}`);
         }
         const data = (await res.json()) as { enabled?: boolean };
-        if (cancelled || data.enabled !== true) {
+        if (
+          cancelled ||
+          data.enabled !== true ||
+          devMenuServerReadSuperseded()
+        ) {
           return;
         }
         try {
@@ -343,6 +356,9 @@ export default function DevOptionsFeatureFlagPanel() {
       if (e.key !== DEV_MENU_STORAGE_KEY) {
         return;
       }
+      // A flip in another tab is as fresh as one here: it outranks a
+      // mount-time read this tab still has out.
+      supersedeDevMenuServerRead();
       setFloatingOverlayOn(e.newValue === "true");
     };
     window.addEventListener("storage", onStorage);
@@ -357,6 +373,9 @@ export default function DevOptionsFeatureFlagPanel() {
     // warning. Compute `next` from the closure, call setState with a
     // plain value, then run the effects in event-handler scope.
     const next = !floatingOverlayOn;
+    // First, so no reply to a mount-time read can land after this point
+    // and overrule the user, here or in DevMenu.
+    supersedeDevMenuServerRead();
     setFloatingOverlayOn(next);
     try {
       if (next) {

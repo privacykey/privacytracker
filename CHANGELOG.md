@@ -28,6 +28,38 @@ Going forward, changes are recorded here as they land.
 
 ### Changed
 
+- A UI polish pass over the dashboard, apps grid, app detail, privacy
+  map, stats, settings and welcome screens, scored against GitHub, the
+  App Store and the Catalyst demo by three reviewer models. One line-icon
+  set replaces the emoji that stood in for icons in the nav bell, the
+  settings sidebar, the privacy map's category tiles, the focus pills,
+  section headers, the decision cards, the change-review buttons and the
+  stats empty state. Selection in the nav and the settings sidebar is a
+  tint with accent text rather than an outlined box, and Apps stays
+  selected while you are on an app's page. The apps page keeps one
+  filled Add Apps (in the nav); cards say "Synced today" in plain text
+  instead of a green chip, drop the floating sync count and name their
+  count chips for assistive tech. Status badges share one sentence-case
+  voice ("6 mismatches", "2 changes to review"). An app's hero facts
+  (synced, version, price, age rating, first seen) share one neutral
+  chip, dates paint one way from the first render, the change rows draw
+  their category from the icon set with sentence-case dates, and the
+  "What's changed" card spans the column when there is no device panel.
+  Statistics numerals use the text colour, with red only for apps off
+  your profile and orange only for a pending count; the bars take one
+  accent. Settings has one card-title size, a wider column, a plain
+  "What this turns on" list and a styled date-format select. Dark cards
+  sit one surface step above the page with quieter borders; light cards
+  are closer to white with a resting shadow; the nav glass is more
+  opaque. The footer links (Privacy policy, Legal, Feedback, the
+  shortcut hint, Apple label definitions, About) are a row at the end of
+  the page instead of two pills floating over the content. The welcome
+  page's Next button sits in a bar that stays at the bottom of the card
+  while the tiles scroll. The apps page keeps Sync All as its one
+  outlined action and groups Custom apps, Compare, Review queue and
+  Select in one segmented control. The check-up steps show one line icon
+  in a tile in place of the small animated scenes. The welcome tiles in
+  light mode lose their dark lip, and a few sentences lose their dashes.
 - An app's History timeline folds runs of quiet checks into one row, so
   the last real change is what you see first. Two or more syncs in a row
   that found the labels as they were, or privacy policy fetches that came
@@ -70,6 +102,19 @@ Going forward, changes are recorded here as they land.
     reports the label changes it found and when its archived history
     starts; and the timeline says between which two dates a label changed.
   - The Node rollback (`BACKEND=node`) keeps the previous import.
+- Apple's privacy-label classes have one name and one colour everywhere in
+  the app: Tracks you (red), Linked to you (orange), Not linked (cream)
+  and Not collected (neutral), with the full Apple name on hover. One chip
+  shows them: on the app cards it replaces three small glyph-and-number
+  chips with readable ones ("5 linked to you", "2 track you"); the
+  dashboard's higher-risk rows and "Consider replacing" sentences, the
+  review queue cards, the privacy map's section headers, an app's Privacy
+  Labels tab, the change-review panel, the shortlist's mismatch notes and
+  the Compare grid (its cells, its profile column and the Data Not
+  Collected chip) all use it, and the Stats legends and the shared image
+  say the same words. The
+  chips keep their colour at rest and read at 4.5:1 or better on every
+  surface in light, dark and high contrast.
 - Development: the Wayback import's test fixtures now belong to the Rust
   server. CI no longer re-records `history-cases.json` and
   `wayback-runner-cases.json` from Node, the per-app import route's cases
@@ -100,6 +145,10 @@ Going forward, changes are recorded here as they land.
   timeline, in the bell, the sync toasts, the Activity log or the desktop
   notification. The version is still stored as Apple reports it. Activity
   rows written before this fix keep their old wording.
+- Turning off "Dev menu trigger" in Settings → Developer Options just
+  after the page loads no longer switches itself back on. The page's own
+  read of the saved setting could arrive after the click and undo it, in
+  that tab or from another open one.
 
 ### Security
 
@@ -240,9 +289,10 @@ below.
   the app, so reading app names from screenshots downloads nothing from
   anywhere else and the images never leave your device.
 - **iPhone companion pairing.** Settings → Companion pairs the
-  privacytracker iPhone app with read-only access to your app list, labels
-  and history. On the desktop app, phone connections over Wi-Fi stay off
-  until you turn them on.
+  privacytracker iPhone app with read-only access to your app list, labels,
+  policy summaries and history, along with some of your setup (such as
+  verdicts and profiles). On the desktop app, phone connections over Wi-Fi
+  stay off until you turn them on.
 - **Settings in four pages and a simpler first run.** Choosing the Monitor
   goal turns on daily sync, and "Delete all data" now removes everything,
   including devices and saved backups, once you type a confirmation.
@@ -427,10 +477,14 @@ Every change since v0.1.2 is listed in
 - Settings → Companion pairs the privacytracker iPhone app with your
   instance. Choose "Make a pairing code" and scan the QR code with the app.
   A pairing is a read-only token that can read your app list, each app's
-  labels and history, and the change feed, and nothing else: no settings,
-  backups, exports or devices, and no changes. A code that isn't scanned
-  within 15 minutes stops working, every paired phone is listed with when
-  it was last used, and removing one ends its access at once. "Delete
+  labels, policy summaries and history, and the change feed. Some of your
+  setup comes with them, including your verdicts, your privacy and
+  accessibility profiles, who privacytracker is set up for, and which
+  devices each app is on. It cannot change anything, and it cannot open
+  Settings, backups, exports or the device list. A code that isn't scanned
+  within 15 minutes stops working; once scanned, it keeps working, copies
+  included, until you remove that phone. Every paired phone is listed with
+  when it was last used, and removing one ends its access at once. "Delete
   everything" ends every pairing, and backups leave pairings out.
   The name phones show for the instance is set where the code is made. It
   starts as this Mac's name in the desktop app, or "privacytracker server"

@@ -10,7 +10,10 @@ import type {
   UnacknowledgedChanges,
 } from "../../../lib/changelog-types";
 import { SNOOZE_DAYS_OPTIONS } from "../../../lib/changelog-types";
+import { labelClassFromChangeSeverity } from "../../../lib/label-class";
 import { CATEGORY_META, SEVERITY_CONFIG } from "../../../lib/privacy-meta";
+import { CategoryIcon, Icon } from "../icons/Icon";
+import LabelClassChip from "../LabelClassChip";
 import type { App } from "./types";
 
 // ── Change Review Panel ───────────────────────────────────────────────
@@ -58,9 +61,10 @@ function classifyChange(entry: ChangeEntry): ChangeClassification {
   if (catMatch) {
     const name = catMatch[1].trim();
     categoryLabel = name;
-    for (const meta of Object.values(CATEGORY_META)) {
+    for (const [key, meta] of Object.entries(CATEGORY_META)) {
       if (meta.label.toLowerCase() === name.toLowerCase()) {
-        categoryIcon = meta.icon;
+        // The category key; the row draws it with the shared icon set.
+        categoryIcon = key;
         break;
       }
     }
@@ -112,6 +116,9 @@ function formatEventDate(ts: number) {
   const year = d.getFullYear();
   const hours24 = d.getHours();
   const ampm = hours24 >= 12 ? "pm" : "am";
+  // Sentence case ("8 Oct 2026, 09:35 pm"): the row's eyebrow used to be
+  // transformed to capitals, which made one date on the page look unlike
+  // every other.
   // 12-hour clock with explicit zero-padding so 02:44 pm doesn't flip to
   // " 2:44 pm" depending on the runtime's whitespace handling.
   const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
@@ -477,7 +484,10 @@ export default function ChangeReviewPanel({
                   <span className="spinner-sm" /> {tDetail("review_marking")}
                 </>
               ) : (
-                tDetail("review_mark_done")
+                <>
+                  <Icon name="check" size={14} strokeWidth={2.2} />
+                  {tDetail("review_mark_done")}
+                </>
               )}
             </button>
           )}
@@ -494,7 +504,10 @@ export default function ChangeReviewPanel({
                   <span className="spinner-sm" /> {tDetail("review_dismissing")}
                 </>
               ) : (
-                tDetail("review_dismiss")
+                <>
+                  <Icon name="x" size={14} strokeWidth={2.2} />
+                  {tDetail("review_dismiss")}
+                </>
               )}
             </button>
           )}
@@ -513,7 +526,11 @@ export default function ChangeReviewPanel({
                     <span className="spinner-sm" /> {tDetail("review_snoozing")}
                   </>
                 ) : (
-                  tDetail("review_remind_later")
+                  <>
+                    <Icon name="bell" size={14} />
+                    {tDetail("review_remind_later")}
+                    <Icon name="chevron-down" size={12} strokeWidth={2} />
+                  </>
                 )}
               </button>
               {snoozeMenuOpen && (
@@ -556,21 +573,6 @@ export default function ChangeReviewPanel({
   );
 }
 
-/**
- * Map the `classifyChange` severity class back to the `severity.*` locale
- * namespace key, so the chip renders the localised label while the English
- * `SEVERITY_CONFIG.label` stays the matcher for the (English) server-side
- * change descriptions.
- */
-const SEVERITY_I18N_KEY: Record<
-  Exclude<ChangeClassification["severity"], "none">,
-  string
-> = {
-  track: "data_used_to_track_you",
-  linked: "data_linked_to_you",
-  unlinked: "data_not_linked_to_you",
-};
-
 function ChangeReviewEvent({
   event,
   onViewChange,
@@ -579,15 +581,23 @@ function ChangeReviewEvent({
   onViewChange?: () => void;
 }) {
   const tDetail = useTranslations("app_detail");
-  const tSeverity = useTranslations("severity");
   return (
     <div className="change-review-event">
-      <div className="change-review-event-date">
-        {formatEventDate(event.scraped_at)}
+      {/* The row shows the date; the full stamp with the time is in the
+          title, so the page's dates all read "8 Oct 2026". */}
+      <div
+        className="change-review-event-date"
+        title={formatEventDate(event.scraped_at)}
+      >
+        {formatEventDate(event.scraped_at).split(", ")[0]}
       </div>
       <ul className="change-review-list">
         {event.changes.map((entry, idx) => {
           const cls = classifyChange(entry);
+          // The English `SEVERITY_CONFIG.label` stays the matcher for the
+          // (English) server-side change descriptions; the chip renders
+          // the class in the shared, localised words.
+          const labelClass = labelClassFromChangeSeverity(cls.severity);
           const isPolicyChange = entry.category === "privacy-policy";
           return (
             <li
@@ -605,20 +615,12 @@ function ChangeReviewEvent({
                 <div className="change-review-desc">
                   {cls.categoryIcon && (
                     <span className="change-review-cat-icon">
-                      {cls.categoryIcon}
+                      <CategoryIcon category={cls.categoryIcon} size={15} />
                     </span>
                   )}
                   {entry.description}
                 </div>
-                {cls.severityLabel && (
-                  <span
-                    className={`change-review-sev-chip change-review-sev-chip-${cls.severity}`}
-                  >
-                    {cls.severity === "none"
-                      ? cls.severityLabel
-                      : tSeverity(SEVERITY_I18N_KEY[cls.severity])}
-                  </span>
-                )}
+                {labelClass && <LabelClassChip labelClass={labelClass} />}
                 {entry.details && entry.details.length > 0 && (
                   <div className="change-review-details">
                     {entry.details.join(", ")}
