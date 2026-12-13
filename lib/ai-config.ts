@@ -13,7 +13,7 @@ export type AIProvider = (typeof AI_PROVIDERS)[number];
  * settings UI can resolve a localised description via
  * `useTranslations('ai_options.<descKey>')`.
  *
- * Brand names ("OpenAI", "Anthropic", "GPT-4o") stay in English in every
+ * Brand names ("OpenAI", "Anthropic", "GPT-6 Luna") stay in English in every
  * locale — they're proper nouns. Only the descriptive sentence varies
  * by locale. The "Disabled" provider label gets a localised fallback
  * via `provider_disabled_label` because it's a generic word, not a
@@ -54,92 +54,256 @@ export const AI_PROVIDER_OPTIONS: {
   },
 ];
 
+// Model lists last reviewed 2026-12. Each list leads with the provider
+// default. Hosted lists follow the providers' current families (OpenAI
+// retires the GPT-4o / GPT-4.1 line on 2027-01-14; every Claude 3.x and
+// Claude 4.0 model is already retired). The local list names Ollama tags
+// small enough for a laptop. People can still type any model the endpoint
+// serves, and Settings fetches the endpoint's own list when it can.
 export const OPENAI_MODEL_OPTIONS = [
   {
-    value: "gpt-4.1-mini",
-    label: "GPT-4.1 Mini",
-    desc: "Fast and cost-efficient",
-    descKey: "openai_gpt_4_1_mini_desc",
+    value: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    desc: "Fastest and lowest cost",
+    descKey: "openai_gpt_6_luna_desc",
   },
   {
-    value: "gpt-4.1",
-    label: "GPT-4.1",
-    desc: "Stronger reasoning and extraction",
-    descKey: "openai_gpt_4_1_desc",
+    value: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
+    desc: "Fast with stronger extraction",
+    descKey: "openai_gpt_6_1_terra_desc",
   },
   {
-    value: "gpt-4o-mini",
-    label: "GPT-4o Mini",
-    desc: "Low-cost general model",
-    descKey: "openai_gpt_4o_mini_desc",
+    value: "gpt-6.2-sol",
+    label: "GPT-6.2 Sol",
+    desc: "Balanced quality and cost",
+    descKey: "openai_gpt_6_2_sol_desc",
   },
   {
-    value: "gpt-4o",
-    label: "GPT-4o",
-    desc: "High-quality multimodal model",
-    descKey: "openai_gpt_4o_desc",
+    value: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
+    desc: "Strongest OpenAI model, highest cost",
+    descKey: "openai_gpt_6_3_astra_desc",
   },
 ] as const;
 
 export const ANTHROPIC_MODEL_OPTIONS = [
   {
-    value: "claude-3-5-haiku-latest",
-    label: "Claude 3.5 Haiku",
-    desc: "Fast and lightweight",
-    descKey: "anthropic_haiku_desc",
+    value: "claude-haiku-5-5",
+    label: "Claude Haiku 5.5",
+    desc: "Fastest and lowest cost",
+    descKey: "anthropic_haiku_5_5_desc",
   },
   {
-    value: "claude-3-7-sonnet-latest",
-    label: "Claude 3.7 Sonnet",
+    value: "claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5",
     desc: "Balanced quality and speed",
-    descKey: "anthropic_sonnet_3_7_desc",
+    descKey: "anthropic_sonnet_5_5_desc",
   },
   {
-    value: "claude-sonnet-4-20250514",
-    label: "Claude Sonnet 4",
-    desc: "High-quality extraction",
-    descKey: "anthropic_sonnet_4_desc",
-  },
-  {
-    value: "claude-opus-4-20250514",
-    label: "Claude Opus 4",
-    desc: "Strongest Anthropic model",
-    descKey: "anthropic_opus_4_desc",
+    value: "claude-opus-5-5",
+    label: "Claude Opus 5.5",
+    desc: "Highest quality for long, dense policies",
+    descKey: "anthropic_opus_5_5_desc",
   },
 ] as const;
 
 export const CUSTOM_MODEL_OPTIONS = [
   {
-    value: "llama3.2",
-    label: "llama3.2",
-    desc: "Good small local default",
-    descKey: "custom_llama_3_2_desc",
+    value: "gemma4:e4b",
+    label: "gemma4:e4b",
+    desc: "Recommended default, runs on most laptops",
+    descKey: "custom_gemma4_e4b_desc",
   },
   {
-    value: "qwen2.5:7b",
-    label: "qwen2.5:7b",
-    desc: "Strong local text model",
-    descKey: "custom_qwen_2_5_desc",
+    value: "qwen3.5:9b",
+    label: "qwen3.5:9b",
+    desc: "Strong summaries on 8 GB or more of GPU memory",
+    descKey: "custom_qwen3_5_9b_desc",
   },
   {
-    value: "mistral",
-    label: "mistral",
-    desc: "Lightweight local model",
-    descKey: "custom_mistral_desc",
+    value: "gemma4:12b",
+    label: "gemma4:12b",
+    desc: "Higher quality, needs about 16 GB",
+    descKey: "custom_gemma4_12b_desc",
   },
   {
-    value: "phi4-mini",
-    label: "phi4-mini",
-    desc: "Compact local reasoning model",
-    descKey: "custom_phi4_desc",
+    value: "ministral-3:8b",
+    label: "ministral-3:8b",
+    desc: "Compact Mistral model",
+    descKey: "custom_ministral_3_8b_desc",
+  },
+  {
+    value: "llama3.2:3b",
+    label: "llama3.2:3b",
+    desc: "Smallest option for low-memory machines",
+    descKey: "custom_llama_3_2_3b_desc",
   },
   {
     value: "gpt-oss:20b",
     label: "gpt-oss:20b",
-    desc: "Open-weight option if exposed locally",
+    desc: "Open-weight option for machines with more memory",
     descKey: "custom_gpt_oss_desc",
   },
 ] as const;
+
+/**
+ * Model ids a provider has retired (or shuts down within weeks), mapped to
+ * the current model the provider names as the replacement. A retired id
+ * answers 404, so a stored one can never be what the user wants; the
+ * summariser and Settings read it as its successor. Only against the
+ * provider's own API: a proxy or gateway may still serve the old id.
+ * Mirrored by `upgrade_retired_model` in core/src/policy/ai.rs.
+ */
+// Maps, not object literals: a stored model of "constructor" or
+// "__proto__" must miss, as it does in the Rust tables.
+const RETIRED_OPENAI_MODELS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    "gpt-4o": "gpt-6-luna",
+    "gpt-4o-mini": "gpt-6-luna",
+    "gpt-4.1": "gpt-6-luna",
+    "gpt-4.1-mini": "gpt-6-luna",
+    "gpt-4.1-nano": "gpt-6-luna",
+    "gpt-5": "gpt-6.2-sol",
+    "gpt-5-mini": "gpt-6.1-terra",
+    "gpt-5-nano": "gpt-6-luna",
+  })
+);
+
+const RETIRED_ANTHROPIC_MODELS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    "claude-instant-1.2": "claude-haiku-5-5",
+    "claude-2.0": "claude-opus-5-5",
+    "claude-2.1": "claude-opus-5-5",
+    "claude-3-haiku-20240307": "claude-haiku-5-5",
+    "claude-3-5-haiku-latest": "claude-haiku-5-5",
+    "claude-3-5-haiku-20241022": "claude-haiku-5-5",
+    "claude-3-5-sonnet-latest": "claude-sonnet-5-5",
+    "claude-3-5-sonnet-20240620": "claude-sonnet-5-5",
+    "claude-3-5-sonnet-20241022": "claude-sonnet-5-5",
+    "claude-3-7-sonnet-latest": "claude-sonnet-5-5",
+    "claude-3-7-sonnet-20250219": "claude-sonnet-5-5",
+    "claude-3-sonnet-20240229": "claude-sonnet-5-5",
+    "claude-sonnet-4-0": "claude-sonnet-5-5",
+    "claude-sonnet-4-20250514": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-5-20250929": "claude-sonnet-5-5",
+    "claude-3-opus-latest": "claude-opus-5-5",
+    "claude-3-opus-20240229": "claude-opus-5-5",
+    "claude-opus-4-0": "claude-opus-5-5",
+    "claude-opus-4-20250514": "claude-opus-5-5",
+    "claude-opus-4-1": "claude-opus-5-5",
+    "claude-opus-4-1-20250805": "claude-opus-5-5",
+  })
+);
+
+const OFFICIAL_API_ROOTS = {
+  openai: "https://api.openai.com",
+  anthropic: "https://api.anthropic.com",
+} as const;
+
+/**
+ * Whether a base URL is the provider's own API (an empty one means the
+ * default, which is). Compared as text, the same way on both backends:
+ * trimmed, lower-cased, trailing slashes and one `/v1` removed.
+ */
+export function isOfficialApiRoot(
+  provider: "openai" | "anthropic",
+  baseUrl: string | undefined
+): boolean {
+  const root = (baseUrl ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, "")
+    .replace(/\/v1$/, "");
+  return root === "" || root === OFFICIAL_API_ROOTS[provider];
+}
+
+/** The model to call for a stored one: its successor when it is retired. */
+export function upgradeRetiredModel(
+  provider: AIProvider,
+  model: string,
+  baseUrl?: string
+): string {
+  if (provider !== "anthropic" && provider !== "openai") {
+    return model;
+  }
+  if (!isOfficialApiRoot(provider, baseUrl)) {
+    return model;
+  }
+  const table =
+    provider === "anthropic" ? RETIRED_ANTHROPIC_MODELS : RETIRED_OPENAI_MODELS;
+  return table.get(model.trim()) ?? model;
+}
+
+/**
+ * The `output_config.effort` a Claude call sends: `medium` for the 5.x
+ * family, which all accept it (Sonnet 5.5 would otherwise run at `high`),
+ * and none for anything else, since Haiku 4.5 and older reject the field.
+ * Mirrored by `anthropic_effort_for` in core/src/policy/ai.rs.
+ */
+export function anthropicEffortFor(model: string): "medium" | null {
+  return /^claude-(?:opus|sonnet|haiku|fable|mythos)-5(?:[-.]|$)/.test(
+    model.trim()
+  )
+    ? "medium"
+    : null;
+}
+
+/**
+ * The response schema as Anthropic's structured outputs accept it. They
+ * reject numeric and string bounds and any array bound other than a
+ * `minItems` of 0 or 1, so those keys are dropped; the prompt still states
+ * the counts, and the summary normaliser enforces them. Mirrored by
+ * `anthropic_output_schema` in core/src/policy/ai.rs.
+ */
+export function anthropicOutputSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map((item) => anthropicOutputSchema(item));
+  }
+  if (!schema || typeof schema !== "object") {
+    return schema;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (UNSUPPORTED_ANTHROPIC_SCHEMA_KEYS.has(key)) {
+      continue;
+    }
+    if (key === "minItems" && !(value === 0 || value === 1)) {
+      continue;
+    }
+    out[key] = SCHEMA_NAME_MAPS.has(key)
+      ? anthropicSchemaMap(value)
+      : anthropicOutputSchema(value);
+  }
+  return out;
+}
+
+/** Keys whose value maps names to schemas: the names are never keywords. */
+const SCHEMA_NAME_MAPS = new Set(["properties", "$defs", "definitions"]);
+
+function anthropicSchemaMap(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return anthropicOutputSchema(value);
+  }
+  const out: Record<string, unknown> = {};
+  for (const [name, schema] of Object.entries(value)) {
+    out[name] = anthropicOutputSchema(schema);
+  }
+  return out;
+}
+
+const UNSUPPORTED_ANTHROPIC_SCHEMA_KEYS = new Set([
+  "maxItems",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "pattern",
+]);
 
 export function normalizeAiProvider(value: unknown): AIProvider {
   if (value === "ollama") {
@@ -219,18 +383,43 @@ function shouldAppendOpenAiPath(baseUrl: string): boolean {
   }
 }
 
+// Models an earlier release used as a provider's default. A stored one is
+// still the user's (loading keeps it), but when the user switches provider
+// it is treated as the default it was, so it doesn't follow them across.
+const FORMER_DEFAULT_MODELS: Readonly<Record<string, readonly string[]>> = {
+  openai: ["gpt-4.1-mini"],
+  anthropic: ["claude-3-5-haiku-latest"],
+  custom: ["gemma3n:e4b"],
+};
+
+/** Whether a model is the provider's default, now or in an earlier release. */
+export function isProviderDefaultModel(
+  provider: AIProvider,
+  model: string
+): boolean {
+  const trimmed = model.trim();
+  if (provider === "disabled") {
+    return false;
+  }
+  return (
+    trimmed === resolveDefaultModel(provider) ||
+    (Object.hasOwn(FORMER_DEFAULT_MODELS, provider) &&
+      FORMER_DEFAULT_MODELS[provider].includes(trimmed))
+  );
+}
+
 export function resolveDefaultModel(provider: AIProvider): string {
   if (provider === "openai") {
-    return "gpt-4.1-mini";
+    return "gpt-6-luna";
   }
   if (provider === "anthropic") {
-    return "claude-3-5-haiku-latest";
+    return "claude-haiku-5-5";
   }
-  // gemma3n:e4b = Google's Gemma 3n at "Effective 4B" params (~4.4 GB).
-  // Small enough for common laptop GPUs, strong enough to hold up through the
-  // chunk-merge step that emits the full lens schema.
+  // gemma4:e4b = Google's Gemma 4 at "Effective 4B" params. Small enough for
+  // common laptop GPUs, strong enough to hold up through the chunk-merge step
+  // that emits the full lens schema.
   if (provider === "custom") {
-    return "gemma3n:e4b";
+    return "gemma4:e4b";
   }
   return "";
 }
@@ -258,7 +447,7 @@ export function providerLikelyNeedsChunking(
   }
 
   const lowered = model.toLowerCase();
-  return /llama|mistral|qwen|phi|gemma|mixtral/.test(lowered);
+  return /llama|mistral|ministral|qwen|phi|gemma|mixtral|gpt-oss/.test(lowered);
 }
 
 // ── Per-phase AI request timeouts ────────────────────────────────────────

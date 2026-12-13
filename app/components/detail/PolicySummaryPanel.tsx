@@ -9,7 +9,9 @@ import {
   canSummariseStoredPolicy,
   describePolicyRunCompletion,
   describePolicyStatus,
+  mcpSummaryClientName,
   POLICY_LENSES,
+  POLICY_MCP_WAITING_ERROR,
   POLICY_RATING_META,
   POLICY_SOURCE_ORIGIN_META,
   type PolicyRunPhase,
@@ -101,6 +103,18 @@ type StatusT = (
   values?: Record<string, string | number>
 ) => string;
 function getPolicyStatusMessage(t: StatusT, analysis: AppPolicyAnalysis) {
+  // With MCP submissions on and no provider, the summary is owed to the
+  // user's MCP client, not to a provider they have yet to configure.
+  if (
+    analysis.status === "needs_ai_config" &&
+    analysis.error === POLICY_MCP_WAITING_ERROR
+  ) {
+    return t(
+      analysis.summary
+        ? "status_waiting_for_mcp_with_summary"
+        : "status_waiting_for_mcp"
+    );
+  }
   const key = describePolicyStatus(analysis.status, Boolean(analysis.summary));
   return key ? t(key) : analysis.error || t("analysis_unavailable");
 }
@@ -535,10 +549,14 @@ export default function PolicySummaryPanel({
       cls: `policy-meta-origin policy-meta-origin-${analysis.sourceOrigin}`,
     });
   }
+  // A summary the user's MCP client wrote is stored as `mcp:<model>`.
+  const mcpClient = mcpSummaryClientName(analysis?.model);
   if (analysis?.model) {
     metadata.push({
       key: "model",
-      label: tDetail("policy_meta.model", { model: analysis.model }),
+      label: mcpClient
+        ? tDetail("policy_meta.model_mcp", { name: mcpClient })
+        : tDetail("policy_meta.model", { model: analysis.model }),
       cls: "policy-meta-model",
     });
   }
@@ -613,6 +631,12 @@ export default function PolicySummaryPanel({
             </a>
           )}
       </div>
+
+      {mcpClient && analysis?.summary && (
+        <div className="policy-summary-note">
+          {tDetail("policy_meta.mcp_summary_note", { name: mcpClient })}
+        </div>
+      )}
 
       {pf.recentChangeBanner && (
         <PolicyRecentChangeBanner

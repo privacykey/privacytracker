@@ -220,6 +220,12 @@ pub struct Request {
     /// makes it, whatever the Location says. The AI calls ask for this.
     #[serde(default)]
     pub reject_redirects: bool,
+    /// Report why a connection failed: `fetch failed (ECONNREFUSED)`
+    /// rather than `fetch failed`, as undici's `cause.code` says it. Only
+    /// the AI connection test and model list ask, to tell a person what to
+    /// fix; every other caller matches the bare message.
+    #[serde(default)]
+    pub transport_detail: bool,
 }
 fn default_max_url_length() -> usize {
     2048
@@ -246,6 +252,7 @@ impl Request {
             body: None,
             allow_private_hosts: false,
             reject_redirects: false,
+            transport_detail: false,
         }
     }
     /// `safeFetch` of any public http(s) URL with no host allowlist: the
@@ -338,6 +345,8 @@ pub type HopFuture<'a> = Pin<Box<dyn Future<Output = Result<RawReply, String>> +
 pub struct Outgoing {
     pub method: String,
     pub body: Option<Vec<u8>>,
+    /// `Request::transport_detail`.
+    pub transport_detail: bool,
 }
 pub trait Hop: Send + Sync {
     fn hop(&self, url: Url, headers: HeaderMap, outgoing: Outgoing) -> HopFuture<'_>;
@@ -351,10 +360,12 @@ impl Hop for Client {
             if let Some(body) = outgoing.body {
                 builder = builder.body(body);
             }
-            let response = builder
-                .send()
-                .await
-                .map_err(|_| "fetch failed".to_string())?;
+            let response = builder.send().await.map_err(|e| {
+                match transport_code(&e).filter(|_| outgoing.transport_detail) {
+                    Some(code) => format!("fetch failed ({code})"),
+                    None => "fetch failed".to_string(),
+                }
+            })?;
             let status = response.status().as_u16();
             let headers = response.headers().clone();
             let stream = response.bytes_stream().map_err(std::io::Error::other);
@@ -365,6 +376,78 @@ impl Hop for Client {
             })
         })
     }
+}
+/// The errno-style code Node's undici gives a failed connection as its
+/// `cause.code`, read from the error chain: refused, no route (which is
+/// also how macOS reports a connection its Local Network privacy setting
+/// blocked), unreachable network, timeout, reset, a name that did not
+/// resolve, or a TLS failure.
+pub fn transport_code(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    use std::io::ErrorKind;
+    // First the io::Error anywhere in the chain: it is the cause itself,
+    // whatever the outer messages say.
+    let mut current = Some(error);
+    while let Some(e) = current {
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            let by_kind = match io.kind() {
+                ErrorKind::ConnectionRefused => Some("ECONNREFUSED"),
+                ErrorKind::HostUnreachable => Some("EHOSTUNREACH"),
+                ErrorKind::NetworkUnreachable => Some("ENETUNREACH"),
+                ErrorKind::TimedOut => Some("ETIMEDOUT"),
+                ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => Some("ECONNRESET"),
+                _ => None,
+            };
+            if let Some(code) = by_kind.or_else(|| errno_code(io.raw_os_error())) {
+                return Some(code);
+            }
+        }
+        current = e.source();
+    }
+    // Then the messages, skipping the outermost one: reqwest's names the
+    // URL, and a host or path with "tls" or "ssl" in it is not a TLS error.
+    let mut current = error.source();
+    while let Some(e) = current {
+        let text = e.to_string().to_ascii_lowercase();
+        if text.contains("dns error") || text.contains("failed to lookup address") {
+            return Some("ENOTFOUND");
+        }
+        if text.contains("certificate") || text.contains("tls") || text.contains("ssl") {
+            return Some("ERR_TLS_CERT");
+        }
+        if text.contains("timed out") {
+            return Some("ETIMEDOUT");
+        }
+        current = e.source();
+    }
+    None
+}
+
+/// The errno values for an error whose kind the platform left
+/// uncategorised, per platform: the same numbers mean other things on
+/// the other one.
+fn errno_code(errno: Option<i32>) -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    let code = match errno {
+        Some(61) => Some("ECONNREFUSED"),
+        Some(65) => Some("EHOSTUNREACH"),
+        Some(51) => Some("ENETUNREACH"),
+        Some(60) => Some("ETIMEDOUT"),
+        _ => None,
+    };
+    #[cfg(target_os = "linux")]
+    let code = match errno {
+        Some(111) => Some("ECONNREFUSED"),
+        Some(113) => Some("EHOSTUNREACH"),
+        Some(101) => Some("ENETUNREACH"),
+        Some(110) => Some("ETIMEDOUT"),
+        _ => None,
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let code = {
+        let _ = errno;
+        None
+    };
+    code
 }
 /// `safeFetch` over any hop, without the DNS preflight: the replay's entry.
 pub async fn fetch_via(hop: &dyn Hop, request: Request) -> Result<Reply, String> {
@@ -608,6 +691,7 @@ async fn streamed(hop: &dyn Hop, request: Request, check_dns: bool) -> Result<St
         let outgoing = Outgoing {
             method: request.method.clone(),
             body: request.body.as_ref().map(|b| b.as_bytes().to_vec()),
+            transport_detail: request.transport_detail,
         };
         let RawReply {
             status,
@@ -651,6 +735,7 @@ async fn perform(hop: &dyn Hop, request: Request, check_dns: bool) -> Result<Rep
     let outgoing = Outgoing {
         method: request.method.clone(),
         body: request.body.as_ref().map(|b| b.as_bytes().to_vec()),
+        transport_detail: request.transport_detail,
     };
     let mut redirects = 0;
     loop {
@@ -885,5 +970,92 @@ mod tests {
         assert!(preflight(&Url::parse("http://127.0.0.1/").unwrap())
             .await
             .is_err());
+    }
+    /// A refused connection says why only to a request that asks, as the
+    /// AI connection test does; every other caller keeps `fetch failed`.
+    #[tokio::test]
+    async fn a_refused_connection_reports_its_code_only_when_asked() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let request = |detail: bool| Request {
+            allow_private_hosts: true,
+            transport_detail: detail,
+            ..Request::public(format!("http://127.0.0.1:{port}/v1/models"), 1024, 5_000)
+        };
+        assert_eq!(
+            PublicHttp.fetch(request(true)).await.unwrap_err(),
+            "fetch failed (ECONNREFUSED)"
+        );
+        assert_eq!(
+            PublicHttp.fetch(request(false)).await.unwrap_err(),
+            "fetch failed"
+        );
+    }
+    #[test]
+    fn transport_codes_follow_undici() {
+        use std::io::{Error, ErrorKind};
+        let code = |e: Error| transport_code(&e);
+        assert_eq!(
+            code(Error::from(ErrorKind::HostUnreachable)),
+            Some("EHOSTUNREACH")
+        );
+        assert_eq!(
+            code(Error::from(ErrorKind::NetworkUnreachable)),
+            Some("ENETUNREACH")
+        );
+        assert_eq!(code(Error::from(ErrorKind::TimedOut)), Some("ETIMEDOUT"));
+        assert_eq!(
+            code(Error::from(ErrorKind::ConnectionReset)),
+            Some("ECONNRESET")
+        );
+        // macOS's EHOSTUNREACH, which is also what a connection blocked by
+        // its Local Network privacy setting fails with.
+        #[cfg(target_os = "macos")]
+        assert_eq!(code(Error::from_raw_os_error(65)), Some("EHOSTUNREACH"));
+        #[cfg(target_os = "linux")]
+        assert_eq!(code(Error::from_raw_os_error(113)), Some("EHOSTUNREACH"));
+        // reqwest's outer error names the URL; the cause sits beneath it.
+        #[derive(Debug)]
+        struct Outer(&'static str, Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "error sending request for url ({})", self.0)
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.1)
+            }
+        }
+        let outer = |url: &'static str, e: Error| transport_code(&Outer(url, e));
+        assert_eq!(
+            outer(
+                "http://a/",
+                Error::other("failed to lookup address information")
+            ),
+            Some("ENOTFOUND")
+        );
+        assert_eq!(
+            outer(
+                "https://a/",
+                Error::other("invalid peer certificate: UnknownIssuer")
+            ),
+            Some("ERR_TLS_CERT")
+        );
+        // A host with "tls" or "ssl" in it is not a TLS failure.
+        assert_eq!(
+            outer(
+                "http://ssl-proxy.lan:8080/v1/models",
+                Error::from(ErrorKind::ConnectionRefused)
+            ),
+            Some("ECONNREFUSED")
+        );
+        assert_eq!(
+            outer("https://tls.internal/v1", Error::other("something else")),
+            None
+        );
+        assert_eq!(code(Error::other("something else")), None);
     }
 }

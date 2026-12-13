@@ -31,6 +31,7 @@ import type { useTaskCenter } from "@/app/components/TaskCenter";
 import {
   type AIProvider,
   getAiModelOptions,
+  isProviderDefaultModel,
   providerRequiresApiKey,
   resolveDefaultBaseUrl,
   resolveDefaultModel,
@@ -446,6 +447,39 @@ export function useAiSettings({
     ]
   );
 
+  // A custom endpoint that serves exactly one model (llama.cpp's
+  // llama-server, LM Studio with one model loaded) lists it under an id
+  // nobody would guess, often the GGUF file's path. When the user hasn't
+  // chosen a model of their own (none, or the provider default), take
+  // that one, so "Test connection" → "Own Model" works without a trip to
+  // "Custom model…". It runs once per discovery result, not on every
+  // model edit: clearing the custom-model box to type another id must not
+  // snap it back to the served model.
+  const autoPickedModelFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      aiProvider !== "custom" ||
+      modelsStatus !== "ok" ||
+      discoveredModels.length !== 1
+    ) {
+      return;
+    }
+    const only = discoveredModels[0].value;
+    const discoveryKey = `${aiBaseUrl}\n${only}`;
+    if (autoPickedModelFor.current === discoveryKey) {
+      return;
+    }
+    autoPickedModelFor.current = discoveryKey;
+    if (
+      aiModel === only ||
+      (aiModel.trim() && !isProviderDefaultModel("custom", aiModel))
+    ) {
+      return;
+    }
+    setAiModel(only);
+    saveAiSettings({ model: only });
+  }, [aiProvider, modelsStatus, discoveredModels, aiBaseUrl, saveAiSettings]);
+
   const providerOptions = getAiModelOptions(aiProvider);
 
   // For the custom provider the model list is driven entirely by what the
@@ -527,7 +561,11 @@ export function useAiSettings({
     // `aiModel` after `setAiModel(...)` would still see the previous
     // value within this handler.
     let nextModel = aiModel;
-    if (!aiModel || aiModel === previousDefaultModel) {
+    if (
+      !aiModel ||
+      aiModel === previousDefaultModel ||
+      isProviderDefaultModel(aiProvider, aiModel)
+    ) {
       nextModel = resolveDefaultModel(nextProvider);
       setAiModel(nextModel);
     }

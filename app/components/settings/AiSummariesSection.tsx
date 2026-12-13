@@ -28,6 +28,7 @@ import { useTranslations } from "next-intl";
 import {
   AI_PROVIDER_OPTIONS,
   type AIProvider,
+  normalizeAiBaseUrl,
   providerRequiresApiKey,
   providerSupportsApiKey,
   resolveDefaultBaseUrl,
@@ -37,6 +38,7 @@ import type { PolicyLensKey, PolicyRating } from "@/lib/policy-summary-meta";
 import type { useAiSettings } from "@/lib/use-ai-settings";
 import { useFlagValuesWithDefaults } from "@/lib/use-flag-bundle";
 import { fmtDuration } from "./format";
+import McpSummariesCard from "./McpSummariesCard";
 
 export default function AiSummariesSection({
   ai,
@@ -201,7 +203,7 @@ export default function AiSummariesSection({
                 <pre className="settings-code-block">
                   {`${tOllamaHelp("install_comment_1")}
 ${tOllamaHelp("install_comment_2")}
-ollama pull gemma3n:e4b
+ollama pull ${resolveDefaultModel("custom")}
 
 ${tOllamaHelp("install_comment_3")}
 ollama serve`}
@@ -284,6 +286,25 @@ ollama serve`}
                   ? tAiConn("base_url_help_custom")
                   : tAiConn("base_url_help_default")}
             </span>
+            {/* The address the test, the model list and the summaries
+                actually call, once a scheme and /v1 are filled in: a bare
+                "192.168.0.10:8080" is a valid entry, and this says what
+                it became. Same rule as the routes (normalizeAiBaseUrl). */}
+            {(aiProvider === "custom" || aiProvider === "openai") &&
+              (() => {
+                const typed = aiBaseUrl.trim();
+                const effective = typed
+                  ? normalizeAiBaseUrl(typed, aiProvider)
+                  : "";
+                return effective && effective !== typed ? (
+                  <span className="settings-field-help">
+                    {tAiConn.rich("base_url_effective", {
+                      url: effective,
+                      code: (chunks) => <code>{chunks}</code>,
+                    })}
+                  </span>
+                ) : null;
+              })()}
           </label>
 
           {/* API-key disclosure, split by provider kind:
@@ -794,6 +815,9 @@ ollama serve`}
               #ai-timeouts and the accordion auto-opens when it sees that
               hash on mount. */}
       </section>
+
+      {/* Not a provider: MCP submissions sit beside whichever is chosen. */}
+      <McpSummariesCard />
 
       {/* Save button removed — every field in this card auto-saves
             via `saveAiSettings({ ... })` from its own onChange / onBlur.

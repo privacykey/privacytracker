@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Merged into the bundle's Info.plist by tauri build (Tauri reads an
+  Info.plist beside tauri.conf.json).
+
+  NSLocalNetworkUsageDescription: since macOS 15 an app must be allowed
+  under System Settings → Privacy & Security → Local Network before it can
+  connect to an address on the local network; until then a connection
+  fails with "No route to host" (EHOSTUNREACH). The app connects there
+  for an "Own Model" AI endpoint on another machine, such as llama.cpp,
+  Ollama, LM Studio or vLLM. This text is what the system prompt shows. A debug build run with `cargo run` is not a bundle, so macOS asks
+  about (and remembers) the terminal that launched it instead.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>privacytracker connects to devices on your local network when you point AI summaries at a model server on another computer, such as llama.cpp, Ollama or LM Studio.</string>
+</dict>
+</plist>

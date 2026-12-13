@@ -487,7 +487,11 @@ function stubFetch(replies, calls) {
         );
       }
       if (r.throws) {
-        throw new TypeError(r.throws);
+        // undici puts the socket error's code on `cause`.
+        throw new TypeError(
+          r.throws,
+          r.code ? { cause: { code: r.code } } : undefined
+        );
       }
       // `redirect: "error"` is what the AI calls ask for: undici turns any
       // redirect status into a network error, whatever the Location says.
@@ -845,6 +849,61 @@ try {
     json: { provider: "openai", apiKey: "sk-fixture-key" },
     replies: [NETWORK],
   });
+  await route("test: a LAN endpoint refuses the connection", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "ECONNREFUSED" }],
+  });
+  await route("test: a LAN endpoint has no route", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "EHOSTUNREACH" }],
+  });
+  await route("test: a LAN endpoint on an unreachable network", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "ENETUNREACH" }],
+  });
+  await route("test: a LAN endpoint does not answer in time", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "UND_ERR_CONNECT_TIMEOUT" }],
+  });
+  await route("test: a LAN endpoint resets the connection", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "ECONNRESET" }],
+  });
+  await route("test: a LAN endpoint with a bad certificate", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "DEPTH_ZERO_SELF_SIGNED_CERT" }],
+  });
+  await route("test: a LAN endpoint with an unknown socket error", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "EPIPE" }],
+  });
+  await route("test: a LAN endpoint answers 404", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [json({ error: "File Not Found" }, 404)],
+  });
+  await route("test: a LAN endpoint wants a key", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [json({ error: { message: "Invalid API Key" } }, 401)],
+  });
+  await route("test: a LAN endpoint serves one model", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [openaiList(["/models/Qwen3-8B-Q4_K_M.gguf"])],
+  });
+  await route("test: a host name that does not resolve", {
+    route: TEST,
+    json: { provider: "custom", baseUrl: "http://llm.invalid:8080" },
+    replies: [{ ...NETWORK, code: "ENOTFOUND" }],
+  });
   await route("test: a body cut off", {
     route: TEST,
     json: { provider: "custom" },
@@ -1094,10 +1153,20 @@ try {
     json: { provider: "custom", baseUrl: "http://gpu.lan:8000/ollama" },
     replies: [openaiList([]), json({ models: [{ name: "phi3" }] })],
   });
-  await route("models: a network failure falls back", {
+  await route("models: an unreachable local endpoint is reported", {
     route: MODELS,
-    json: { provider: "custom" },
-    replies: [NETWORK, json({ models: [{ name: "phi3" }] })],
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [{ ...NETWORK, code: "ECONNREFUSED" }],
+  });
+  await route("models: a local endpoint that times out is reported", {
+    route: MODELS,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [LIST_TIMEOUT],
+  });
+  await route("models: llama.cpp's single model", {
+    route: MODELS,
+    json: { provider: "custom", baseUrl: "192.168.0.183:8080" },
+    replies: [openaiList(["/models/Qwen3-8B-Q4_K_M.gguf"])],
   });
   await route("models: both local lists failing is an empty list", {
     route: MODELS,

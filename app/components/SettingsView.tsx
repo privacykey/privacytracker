@@ -72,9 +72,11 @@ const AUTOSAVE_LOG_KEY = "settings-autosave-log-to-taskcenter";
 
 import { sanitizeA11yProfile } from "../../lib/accessibility-profile";
 import {
+  normalizeAiBaseUrl,
   normalizeAiProvider,
   resolveDefaultBaseUrl,
   resolveDefaultModel,
+  upgradeRetiredModel,
 } from "../../lib/ai-config";
 import {
   DEFAULT_NOTIFICATION_PREFS,
@@ -655,7 +657,14 @@ export default function SettingsView({
         model:
           provider === "disabled"
             ? ""
-            : (data.ai_model ?? "") || resolveDefaultModel(provider),
+            : upgradeRetiredModel(
+                provider,
+                (data.ai_model ?? "") || resolveDefaultModel(provider),
+                normalizeAiBaseUrl(
+                  (data.ai_base_url ?? "") || resolveDefaultBaseUrl(provider),
+                  provider
+                )
+              ),
         summarizeOnImport: data.ai_summarize_on_import === "true",
         debugLogging: data.ai_debug_logging === "true",
         timeoutDirectMs: String(data.ai_timeout_direct_ms ?? ""),

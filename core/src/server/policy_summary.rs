@@ -23,6 +23,7 @@
 use super::{
     policy::{normalize_policy_summary, parse_stored_chunk_notes},
     policy_ai::{call_ai_json, get_ai_runtime_config, AiCall},
+    policy_mcp::{POLICY_MCP_SETTING_KEY, POLICY_MCP_WAITING_ERROR},
     policy_store::{
         analysis_mode, col, hydrate, persist, read_row, setting, sha256_hex, source_origin,
         sync_policy_analysis, FollowUps, Persist, Phase, PolicyRequest, RunLogger, SyncOptions,
@@ -47,7 +48,7 @@ use crate::{
     },
     scrape::{
         js::truthy,
-        persist::{DbAccess, Ids},
+        persist::{DbAccess, Ids, Writer},
     },
 };
 use serde_json::{json, Value};
@@ -86,40 +87,105 @@ fn persist_from(
     updated_at: i64,
 ) -> Result<Value, String> {
     let log_json = log.to_json();
-    let existing = Some(existing);
-    let word_count = col(existing, "source_word_count");
     log.db().with(|w| {
-        let fetched_at = col(read_row(w.conn, app_id)?.as_ref(), "source_fetched_at");
-        let row = persist(
-            w,
-            app_id,
-            policy_url,
-            Persist {
-                status: json!(fields.status),
-                source_title: col(existing, "source_title"),
-                source_content_type: col(existing, "source_content_type"),
-                source_text: col(existing, "source_text"),
-                source_word_count: if word_count.is_null() {
-                    json!(0)
-                } else {
-                    word_count.clone()
-                },
-                source_origin: source_origin(&col(existing, "source_origin")),
-                source_final_url: col(existing, "source_final_url"),
-                content_hash: col(existing, "content_hash"),
-                analysis_mode: fields.analysis_mode,
-                summary_json: fields.summary_json,
-                previous_summary_json: fields.previous_summary_json,
-                previous_summary_at: fields.previous_summary_at,
-                model: fields.model,
-                error: fields.error.map_or(Value::Null, |e| json!(e)),
-                source_fetched_at: fetched_at,
-            },
-            updated_at,
-            log_json,
+        let row = write_summary_fields(
+            w, existing, app_id, policy_url, fields, updated_at, log_json,
         )?;
         hydrate(w.conn, app_id, &row)
     })
+}
+
+/// The row a summarise-phase write leaves, unhydrated.
+fn write_summary_fields(
+    w: &mut Writer<'_>,
+    existing: &Value,
+    app_id: &str,
+    policy_url: &str,
+    fields: SummaryFields,
+    updated_at: i64,
+    log_json: String,
+) -> Result<Value, String> {
+    let existing = Some(existing);
+    let word_count = col(existing, "source_word_count");
+    let fetched_at = col(read_row(w.conn, app_id)?.as_ref(), "source_fetched_at");
+    persist(
+        w,
+        app_id,
+        policy_url,
+        Persist {
+            status: json!(fields.status),
+            source_title: col(existing, "source_title"),
+            source_content_type: col(existing, "source_content_type"),
+            source_text: col(existing, "source_text"),
+            source_word_count: if word_count.is_null() {
+                json!(0)
+            } else {
+                word_count
+            },
+            source_origin: source_origin(&col(existing, "source_origin")),
+            source_final_url: col(existing, "source_final_url"),
+            content_hash: col(existing, "content_hash"),
+            analysis_mode: fields.analysis_mode,
+            summary_json: fields.summary_json,
+            previous_summary_json: fields.previous_summary_json,
+            previous_summary_at: fields.previous_summary_at,
+            model: fields.model,
+            error: fields.error.map_or(Value::Null, |e| json!(e)),
+            source_fetched_at: fetched_at,
+        },
+        updated_at,
+        log_json,
+    )
+}
+
+/// `persistReadySummary`: a new summary stored over the source text already
+/// on the row, which is carried over as it is. What a provider run that
+/// made one writes, and what an MCP client's submission writes
+/// (`policy_mcp.rs`). The row, unhydrated.
+///
+/// The "what changed" panel diffs against the summary this one replaces
+/// (`existing.summary_json ?? existing.previous_summary_json ?? null`, and
+/// its time), the fetch phase's rule: the row's own summary when it has one
+/// (a forced resummarise, or the summary a failed run kept), otherwise the
+/// one a fetch of new text already moved aside.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn persist_ready_summary(
+    w: &mut Writer<'_>,
+    existing: &Value,
+    app_id: &str,
+    policy_url: &str,
+    mode: &str,
+    summary_json: String,
+    model: String,
+    updated_at: i64,
+    log_json: String,
+) -> Result<Value, String> {
+    let has_summary = existing.get("summary_json").is_some_and(truthy);
+    let previous_summary_json = defined(col(Some(existing), "summary_json"))
+        .or_else(|| defined(col(Some(existing), "previous_summary_json")))
+        .unwrap_or(Value::Null);
+    let previous_summary_at = if has_summary {
+        col(Some(existing), "updated_at")
+    } else {
+        col(Some(existing), "previous_summary_at")
+    };
+    write_summary_fields(
+        w,
+        existing,
+        app_id,
+        policy_url,
+        SummaryFields {
+            status: "ready",
+            analysis_mode: json!(mode),
+            summary_json: json!(summary_json),
+            previous_summary_json,
+            previous_summary_at,
+            model: json!(model),
+            error: None,
+        },
+        updated_at,
+        log_json,
+    )
 }
 
 /// What a summarise-phase write sets, each column the value bound; the
@@ -284,6 +350,13 @@ async fn summarise(
     let now = log.now();
     let Some(config) = config else {
         log.note("needs-config", "No AI provider configured in Settings.");
+        // With MCP submissions on, the summary is owed to the user's MCP
+        // client rather than to a provider they have yet to configure.
+        let needs_config_error = if setting(log, POLICY_MCP_SETTING_KEY, "false") == "true" {
+            POLICY_MCP_WAITING_ERROR
+        } else {
+            NEEDS_CONFIG_ERROR
+        };
         let analysis = persist_from(
             log,
             &existing,
@@ -294,7 +367,7 @@ async fn summarise(
                 has_summary,
                 "needs_ai_config",
                 Value::Null,
-                NEEDS_CONFIG_ERROR.to_string(),
+                needs_config_error.to_string(),
             ),
             now,
         )?;
@@ -337,35 +410,21 @@ async fn summarise(
     let analysis = match built {
         Ok((summary, mode)) => {
             log.end_phase(Some(format!("Summary ready ({mode}).")), None);
-            // `existing.summary_json ?? existing.previous_summary_json ?? null`
-            // and its time, the fetch phase's rule: the summary this run
-            // replaces, which is the row's own when it has one (a forced
-            // resummarise, or the summary a failed run kept) and otherwise
-            // the one a fetch of new text already moved aside.
-            let previous_summary_json = defined(col(Some(&existing), "summary_json"))
-                .or_else(|| defined(col(Some(&existing), "previous_summary_json")))
-                .unwrap_or(Value::Null);
-            let previous_summary_at = if has_summary {
-                col(Some(&existing), "updated_at")
-            } else {
-                col(Some(&existing), "previous_summary_at")
-            };
-            persist_from(
-                log,
-                &existing,
-                app_id,
-                policy_url,
-                SummaryFields {
-                    status: "ready",
-                    analysis_mode: json!(mode),
-                    summary_json: json!(summary.to_string()),
-                    previous_summary_json,
-                    previous_summary_at,
-                    model: json!(config.model),
-                    error: None,
-                },
-                now,
-            )?
+            let log_json = log.to_json();
+            log.db().with(|w| {
+                let row = persist_ready_summary(
+                    w,
+                    &existing,
+                    app_id,
+                    policy_url,
+                    mode,
+                    summary.to_string(),
+                    config.model.clone(),
+                    now,
+                    log_json,
+                )?;
+                hydrate(w.conn, app_id, &row)
+            })?
         }
         Err(message) => {
             log.end_phase(None, Some(message.clone()));

@@ -33,7 +33,7 @@ const POLICY_URL = "https://example.com/privacy-kept-summary-test";
 const REQUEST = { appId: APP_ID, appName: APP_NAME, policyUrl: POLICY_URL };
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 // The model configured now. The summary on the tab was made by another.
-const MODEL = "gpt-4.1-mini";
+const MODEL = "gpt-6-luna";
 const SUMMARY_MODEL = "gpt-4o";
 
 const STORED_TEXT = "We collect your email address to run the service. "

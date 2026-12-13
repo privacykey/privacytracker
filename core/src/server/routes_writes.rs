@@ -194,6 +194,17 @@ wrapper!(policy_regenerate_post, "/api/policy/regenerate", POST);
 wrapper!(ai_policy_sample_post, "/api/ai/policy-sample", POST);
 wrapper!(ai_test_post, "/api/ai/test", POST);
 wrapper!(ai_models_post, "/api/ai/models", POST);
+// The MCP-summary routes; the reads take the framework too.
+wrapper!(policy_mcp_get, "/api/policy/mcp", GET);
+wrapper!(policy_mcp_put, "/api/policy/mcp", PUT);
+wrapper!(policy_mcp_queue_get, "/api/policy/mcp/queue", GET);
+wrapper!(
+    policy_mcp_instructions_get,
+    "/api/policy/mcp/instructions",
+    GET
+);
+wrapper!(policy_mcp_source_get, "/api/policy/mcp/source", GET);
+wrapper!(policy_mcp_summary_post, "/api/policy/mcp/summary", POST);
 
 // ── Phase 4, batch 3 ─────────────────────────────────────────────────
 

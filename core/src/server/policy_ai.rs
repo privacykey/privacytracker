@@ -30,9 +30,10 @@ use crate::{
     outbound::{Fetcher, Request, Streamed},
     policy::{
         ai::{
-            anthropic_api_root, normalize_ai_provider, normalize_base_url, provider_label,
-            provider_requires_api_key, resolve_ai_timeout_ms, resolve_default_base_url,
-            resolve_default_model, AiConfig, TimeoutPhase,
+            anthropic_api_root, anthropic_effort_for, anthropic_output_schema,
+            normalize_ai_provider, normalize_base_url, provider_label, provider_requires_api_key,
+            resolve_ai_timeout_ms, resolve_default_base_url, resolve_default_model,
+            upgrade_retired_model, AiConfig, TimeoutPhase,
         },
         prompts::{json_skeleton_for_schema, strip_json_code_fence, POLICY_SYSTEM_PROMPT},
     },
@@ -43,6 +44,8 @@ use serde_json::{json, Value};
 
 const AI_RESPONSE_MAX_BYTES: usize = 2 * 1024 * 1024;
 const AI_DEBUG_LOG_MAX: i64 = 50;
+/// `ANTHROPIC_MAX_TOKENS`: room for a current model's thinking plus every lens.
+const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
 const AI_DEBUG_FIELD_MAX: usize = 200_000;
 const AI_TIMEOUT_NOTIFY_WINDOW_MS: f64 = 10.0 * 60_000.0;
 const AI_TIMEOUT_NOTIFICATION_APP_ID: &str = "__ai_timeout__";
@@ -68,12 +71,16 @@ pub(crate) fn get_ai_runtime_config(conn: &Connection) -> Result<Option<AiConfig
             value
         }
     };
-    let default_model = resolve_default_model(provider);
-    let model = js_trim(&or_default(read("ai_model", default_model)?, default_model)).to_string();
     let default_base = resolve_default_base_url(provider);
     let base_url = normalize_base_url(
         &or_default(read("ai_base_url", default_base)?, default_base),
         provider,
+    );
+    let default_model = resolve_default_model(provider);
+    let model = upgrade_retired_model(
+        provider,
+        js_trim(&or_default(read("ai_model", default_model)?, default_model)),
+        &base_url,
     );
     let api_key = js_trim(&read("ai_api_key", "")?).to_string();
     if model.is_empty() || base_url.is_empty() {
@@ -606,15 +613,17 @@ async fn call_chat_completions_json(
     );
     let started = log.now();
     let timeout_ms = resolve_timeout_for_phase(log, config, call.phase_kind);
-    let mut body = json!({
-        "model": config.model,
-        "temperature": 0.1,
-        "response_format": response_format,
-        "messages": [
-            {"role": "system", "content": POLICY_SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-    });
+    // Only local endpoints get a temperature: OpenAI's reasoning models
+    // reject any but the default.
+    let mut body = json!({ "model": config.model });
+    if custom {
+        body["temperature"] = json!(0.1);
+    }
+    body["response_format"] = response_format;
+    body["messages"] = json!([
+        {"role": "system", "content": POLICY_SYSTEM_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]);
     if custom {
         body["stream"] = json!(true);
     }
@@ -745,17 +754,23 @@ async fn call_anthropic_json(
         ("x-api-key".to_string(), config.api_key.clone()),
         ("anthropic-version".to_string(), "2023-06-01".to_string()),
     ];
+    // Structured outputs, not a forced tool call: Sonnet 5.5 and Opus 5.5
+    // reject a forced `tool_choice`, current models reject a non-default
+    // `temperature`, and their thinking counts against `max_tokens`.
+    let mut output_config = json!({
+        "format": {
+            "type": "json_schema",
+            "schema": anthropic_output_schema(&call.schema),
+        },
+    });
+    if let Some(effort) = anthropic_effort_for(&config.model) {
+        output_config["effort"] = json!(effort);
+    }
     let body = json!({
         "model": config.model,
-        "max_tokens": 2400,
-        "temperature": 0.1,
+        "max_tokens": ANTHROPIC_MAX_TOKENS,
         "system": POLICY_SYSTEM_PROMPT,
-        "tools": [{
-            "name": call.schema_name,
-            "description": "Return the requested privacy-policy analysis JSON.",
-            "input_schema": call.schema,
-        }],
-        "tool_choice": {"type": "tool", "name": call.schema_name},
+        "output_config": output_config,
         "messages": [{"role": "user", "content": call.prompt}],
     });
     let request = ai_request(
@@ -794,6 +809,31 @@ async fn call_anthropic_json(
             return Err(message);
         }
     };
+    // A reply cut off at max_tokens holds truncated JSON, and a refusal
+    // holds prose, so name either instead of failing on the parse below.
+    let stop_reason = get(Some(&payload), "stop_reason").and_then(Value::as_str);
+    if matches!(stop_reason, Some("max_tokens" | "refusal")) {
+        let message = if stop_reason == Some("max_tokens") {
+            format!(
+                "{} stopped at its {ANTHROPIC_MAX_TOKENS}-token output limit before finishing the summary.",
+                config.label
+            )
+        } else {
+            match get(get(Some(&payload), "stop_details"), "category")
+                .and_then(Value::as_str)
+                .filter(|category| !category.is_empty())
+            {
+                Some(category) => format!(
+                    "{} declined to summarise this policy ({category}).",
+                    config.label
+                ),
+                None => format!("{} declined to summarise this policy.", config.label),
+            }
+        };
+        finish_debug(log, debug.as_ref(), &raw_body, duration, Some(&message));
+        log.fail("ai-error", message.clone());
+        return Err(message);
+    }
     let parts = match get(Some(&payload), "content") {
         Some(Value::Array(parts)) => Some(parts),
         _ => None,
