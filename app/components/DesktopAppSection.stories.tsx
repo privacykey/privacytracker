@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import DesktopAppSection from "./DesktopAppSection";
 
 const meta: Meta<typeof DesktopAppSection> = {

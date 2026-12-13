@@ -28,6 +28,20 @@ allowBuilds:
   tesseract.js: true
   unrs-resolver: true
 
+minimumReleaseAgeExclude:
+  - '@tauri-apps/cli-darwin-arm64@2.13.1'
+  - '@tauri-apps/cli-darwin-x64@2.13.1'
+  - '@tauri-apps/cli-linux-arm-gnueabihf@2.13.1'
+  - '@tauri-apps/cli-linux-arm64-gnu@2.13.1'
+  - '@tauri-apps/cli-linux-arm64-musl@2.13.1'
+  - '@tauri-apps/cli-linux-riscv64-gnu@2.13.1'
+  - '@tauri-apps/cli-linux-x64-gnu@2.13.1'
+  - '@tauri-apps/cli-linux-x64-musl@2.13.1'
+  - '@tauri-apps/cli-win32-arm64-msvc@2.13.1'
+  - '@tauri-apps/cli-win32-ia32-msvc@2.13.1'
+  - '@tauri-apps/cli-win32-x64-msvc@2.13.1'
+  - '@tauri-apps/cli@2.13.1'
+
 # Force-resolve `postcss` to a patched release. pnpm reads the `overrides`
 # block from this file in preference to package.json's `pnpm.overrides` —
 # keeping it in package.json AND here would cause
@@ -40,15 +54,13 @@ allowBuilds:
 # `^8.5.12` happily resolved to 8.5.17 in the committed lockfile, so the
 # floor has to move with the advisory.
 #
-# `@babel/core` is force-resolved to the v8 major. The override
-# originally pinned the patched ^7.29.1 line: Next pins it transitively
-# at 7.29.0 (next > styled-jsx > @babel/core), which `pnpm audit --prod`
-# rejects for GHSA-4x5r-pxfx-6jf8 (arbitrary file read via a
-# sourceMappingURL comment, fixed in 7.29.1 — v8 includes the fix).
-# Overrides bypass peer ranges, so v8 is force-fed to consumers that
-# peer-declare ^7 (babel-loader@9, babel-plugin-polyfill-*); the compat
-# canary is `pnpm build-storybook`, the only surface in this repo that
-# actually executes Babel.
+# `@babel/core@7` is force-resolved to the patched 7.29 line. Next pins it
+# transitively at 7.29.0 (next > styled-jsx > @babel/core), which
+# `pnpm audit --prod` rejects for GHSA-4x5r-pxfx-6jf8 (arbitrary file read
+# via a sourceMappingURL comment, fixed in 7.29.1). Keeping this scoped to
+# v7 (rather than forcing v8) preserves compatibility with Storybook 11's
+# `react-docgen` fallback, which calls Babel 7's synchronous
+# `loadPartialConfig` (removed in Babel 8).
 #
 # `sharp` is forced to the patched 0.35 line. Next (even 16.2.11) still
 # pinned it transitively at ^0.34.5 (next > sharp, used by the image
@@ -74,22 +86,11 @@ allowBuilds:
 # once postcss's own range moves to >=1.2.2.
 overrides:
   postcss: ^8.5.18
-  '@babel/core': ^8.0.0
+  '@babel/core@7': ^7.29.19
   sharp: ^0.35.5
   nanoid: ^3.3.18
   source-map-js: ^1.2.2
 
-  # Security patch floors for transitive build tooling. Keep fixes scoped to
-  # the affected major versions until upstream consumers raise their floors.
-  'fast-uri@3': ^3.1.8
-  'brace-expansion@1': ^1.1.21
-  'brace-expansion@5': ^5.0.12
-  'qs@6': ^6.16.0
-  'js-yaml@4': ^4.3.2
-  'image-size@2': ^2.0.3
-  # Storybook's css-loader (postcss-modules-local-by-default, -scope) for
-  # GHSA-rj75-hqrm-r3gf: quadratic flat-selector parsing, fixed in 7.1.6.
-  'postcss-selector-parser@7': ^7.1.6
-  # Storybook still pins v6; v7 fixes publicPath traversal and keeps the
-  # webpack 5 middleware API. Validate both its static and dev builds.
-  'webpack-dev-middleware@6': ^7.4.5
+  # Security patch floor for Vite's `terser` dependency (GHSA-6jpm-p5cq-9q44:
+  # input sourcemap sourcesContent leak, fixed in 5.51.3).
+  'terser@5': ^5.51.3

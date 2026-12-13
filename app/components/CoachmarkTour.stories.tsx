@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {
   FOCUS_SELF_UNDERSTAND,
   FOCUS_SELF_UNDERSTAND_DECLUTTER,

@@ -1,4 +1,4 @@
-import type { Preview } from "@storybook/nextjs";
+import type { Preview } from "@storybook/nextjs-vite";
 import "../app/globals.css";
 import { ThemedDocsContainer } from "./decorators/themed-docs-container";
 import { withFeatureFlags } from "./decorators/with-feature-flags";

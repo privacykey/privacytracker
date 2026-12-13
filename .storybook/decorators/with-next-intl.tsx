@@ -1,4 +1,4 @@
-import type { Decorator } from "@storybook/nextjs";
+import type { Decorator } from "@storybook/nextjs-vite";
 import { NextIntlClientProvider } from "next-intl";
 import { useGlobals } from "storybook/preview-api";
 import enMessages from "../messages/en";

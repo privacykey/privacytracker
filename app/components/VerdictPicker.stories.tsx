@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import VerdictPicker from "./VerdictPicker";
 
 const meta: Meta<typeof VerdictPicker> = {

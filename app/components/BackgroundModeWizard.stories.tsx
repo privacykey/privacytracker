@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import BackgroundModeWizard from "./BackgroundModeWizard";
 
 const meta: Meta<typeof BackgroundModeWizard> = {

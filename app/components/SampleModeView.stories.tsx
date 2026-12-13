@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { OVERRIDES_DEVOPTS_VISIBLE } from "../../.storybook/fixtures/flags";
 import { FOCUS_SELF_UNDERSTAND } from "../../.storybook/fixtures/focus";
 import SampleModeView from "./SampleModeView";

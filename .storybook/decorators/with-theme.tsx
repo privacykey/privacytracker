@@ -1,4 +1,4 @@
-import type { Decorator } from "@storybook/nextjs";
+import type { Decorator } from "@storybook/nextjs-vite";
 import { useGlobals } from "storybook/preview-api";
 
 type ThemeValue = "system" | "light" | "dark" | "high-contrast";

@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Step2DiffPanel from "./Step2DiffPanel";
 
 const SAMPLE_ENTRIES = [

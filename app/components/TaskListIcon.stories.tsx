@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ResolvedTask } from "../../lib/tasks";
 import TaskListIcon from "./TaskListIcon";
 import { UserTasksProvider } from "./UserTasksProvider";

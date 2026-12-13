@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Step2DiffConfirmModal from "./Step2DiffConfirmModal";
 
 const meta = {

@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import RateLimitBanner from "./RateLimitBanner";
 
 const meta: Meta<typeof RateLimitBanner> = {
