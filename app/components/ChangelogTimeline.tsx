@@ -341,7 +341,7 @@ function TriggerPill({
         to them already does the job.
       */}
       {key === "wayback" && appVersion && (
-        <span style={{ opacity: 0.85 }}>
+        <span>
           ·{" "}
           {tTimeline("version_prefix", {
             version: bareVersion(appVersion),

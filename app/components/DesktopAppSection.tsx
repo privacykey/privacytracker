@@ -248,6 +248,11 @@ export default function DesktopAppSection() {
   };
 
   const onThemeChange = async (mode: ThemeMode) => {
+    // The radios stay enabled while a theme save is in flight: disabling
+    // them would drop keyboard focus mid-arrow. Ignore the overlap instead.
+    if (saving === "theme") {
+      return;
+    }
     await persist({ theme_override: mode }, "theme");
     applyThemeOverride(mode);
   };
@@ -528,7 +533,6 @@ export default function DesktopAppSection() {
                 <input
                   checked={settings.theme_override === mode}
                   className="sr-only"
-                  disabled={disabled("theme")}
                   name="theme-override"
                   onChange={() => onThemeChange(mode)}
                   type="radio"

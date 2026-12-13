@@ -134,10 +134,15 @@ Going forward, changes are recorded here as they land.
   change and several inline links read as plain text. Two dialogs stacked
   their close button under the title, and long dialogs now scroll inside
   the window instead of running off it. A blocked task opened from the nav
-  menu no longer appears behind that menu. Accessibility changes on the
+  menu no longer appears behind that menu, and closing it leaves the menu
+  open with focus back on the task. Links in a note's Preview tab look like
+  links. Accessibility changes on the
   Changelog page are no longer coloured as if a feature added were bad
   news, History badges are readable in the dark theme, and keyboard focus
-  now shows on the disclosure buttons that had lost it. "Set up your
+  now shows on the disclosure buttons that had lost it. The nav task
+  count, active accessibility filter and declared accessibility ticks stay
+  readable in high contrast, and the activity log's troubleshooting title
+  is readable in the dark theme. "Set up your
   focus" in Settings no longer leads to a missing page.
 - Backup restore refuses active App Store, Wayback, policy and import work,
   including work started while the backup is uploading. Both backends keep

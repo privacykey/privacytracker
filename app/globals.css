@@ -2604,8 +2604,8 @@ html[data-theme-override="high-contrast"] .nav {
 }
 
 .a11y-feature-row.is-declared .a11y-feature-status {
-  color: #fff;
-  background: var(--accent, #0a84ff);
+  color: var(--accent-text, #fff);
+  background: var(--blue-fill);
 }
 
 .a11y-feature-body {
@@ -3732,7 +3732,7 @@ html[data-theme-override="high-contrast"] .nav {
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.18);
 }
 
-.timeline-card-wayback {
+.timeline-card.timeline-card-wayback {
   background: var(--wayback-card-bg, rgba(124, 58, 237, 0.04));
   border-color: var(--wayback-accent, #7c3aed);
 }
@@ -3797,7 +3797,7 @@ html[data-theme-override="high-contrast"] .nav {
   color: var(--cyan);
 }
 .timeline-change-icon.removed.accessibility {
-  color: #5e5ce6;
+  color: color-mix(in srgb, #5e5ce6 70%, var(--text));
 }
 
 /* ─────────────────────────────────────────────────────
@@ -11155,6 +11155,11 @@ body.review-rec-print-active .review-rec-print a {
   cursor: pointer;
   user-select: none;
 }
+.settings-help-summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
 
 .settings-checkbox-row {
   display: flex;
@@ -11208,6 +11213,10 @@ body.review-rec-print-active .review-rec-print a {
 .settings-checkbox:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+/* High contrast fills checked boxes yellow, so the tick turns black. */
+html[data-theme-override="high-contrast"] .settings-checkbox:checked {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-6.5'/></svg>");
 }
 
 .settings-code-block {
@@ -12909,12 +12918,14 @@ body.review-rec-print-active .review-rec-print a {
   border-radius: var(--r-xl);
 }
 @media (prefers-color-scheme: light) {
-  html:not([data-theme-override]) .change-review-panel {
+  html:not([data-theme-override])
+    .change-review-panel:not(.change-review-panel-snoozed) {
     background: rgba(245, 158, 11, 0.07);
     border-color: rgba(217, 119, 6, 0.3);
   }
 }
-html[data-theme-override="light"] .change-review-panel {
+html[data-theme-override="light"]
+  .change-review-panel:not(.change-review-panel-snoozed) {
   background: rgba(245, 158, 11, 0.07);
   border-color: rgba(217, 119, 6, 0.3);
 }
@@ -15186,14 +15197,14 @@ html[data-theme-override="light"] .risk-filter-tab-unknown.active {
 }
 
 .access-filter-tab.active {
-  color: #fff;
-  background: var(--accent, #0a84ff);
-  border-color: var(--accent, #0a84ff);
+  color: var(--accent-text, #fff);
+  background: var(--blue-fill);
+  border-color: var(--blue-fill);
 }
 
 .access-filter-tab.active .access-filter-tab-count {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-text, #fff);
+  background: color-mix(in srgb, var(--accent-text, #fff) 22%, transparent);
 }
 
 .access-filter-tab-dot {
@@ -24572,16 +24583,19 @@ html[data-theme-override="light"]
   opacity: 0.7;
 }
 
-.annotation-card__content a {
+.annotation-card__content a,
+.annotations-composer-preview a {
   color: var(--blue, #0a84ff);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
-.annotation-card__content a:hover {
+.annotation-card__content a:hover,
+.annotations-composer-preview a:hover {
   text-decoration-thickness: 2px;
 }
-.annotation-card__content a:focus-visible {
+.annotation-card__content a:focus-visible,
+.annotations-composer-preview a:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--blue, #0a84ff) 50%, transparent);
   outline-offset: 2px;
   border-radius: 2px;
@@ -25513,11 +25527,13 @@ html[data-theme-override="light"]
   border-radius: 8px;
 }
 
-/* Undo strip shown for a few seconds after a note is deleted. It sits
-   below the body, so it spans the sidebar whatever the body's layout. */
+/* Undo strip shown for a few seconds after a note is deleted. It renders
+   inside the body, which is a two-column grid while composing, so it spans
+   every column and lets the grid gap stand in for its top margin there. */
 .annotations-sidebar__undo-toast {
   display: flex;
   flex-wrap: wrap;
+  grid-column: 1 / -1;
   gap: 6px 12px;
   align-items: center;
   padding: 10px 14px;
@@ -25527,6 +25543,9 @@ html[data-theme-override="light"]
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
+}
+.annotations-sidebar__body--composing-split > .annotations-sidebar__undo-toast {
+  margin-top: 0;
 }
 .annotations-sidebar__undo-btn {
   font-weight: 600;
@@ -26103,7 +26122,8 @@ html[data-a11y-scale="large"]
   .kbd-help-scrim,
   .kbd-sequence-indicator,
   .nonlocal-banner,
-  .task-list-sheet-overlay
+  .task-list-sheet-overlay,
+  .task-gate-overlay
 ) {
   zoom: 1.15;
 }
@@ -26113,7 +26133,8 @@ html[data-a11y-scale="x-large"]
     .kbd-help-scrim,
     .kbd-sequence-indicator,
     .nonlocal-banner,
-    .task-list-sheet-overlay
+    .task-list-sheet-overlay,
+    .task-gate-overlay
   ) {
   zoom: 1.3;
 }

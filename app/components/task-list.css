@@ -59,10 +59,10 @@
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
-  color: white;
+  color: var(--accent-text, #fff);
   text-align: center;
   pointer-events: none;
-  background: var(--accent, #0a84ff);
+  background: var(--blue-fill);
   border-radius: 999px;
 }
 

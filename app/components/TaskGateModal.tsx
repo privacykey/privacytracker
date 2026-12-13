@@ -47,7 +47,9 @@ export default function TaskGateModal({
     closeOnEscape: true,
   });
 
-  if (!(open && task && prerequisiteId)) {
+  // `document` is absent during server rendering; the portal target only
+  // exists in the browser.
+  if (!(open && task && prerequisiteId) || typeof document === "undefined") {
     return null;
   }
 
