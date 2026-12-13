@@ -16,10 +16,11 @@ non-trivial change; it will save you an afternoon.
 - **pnpm 11** — the repo pins `packageManager` and ships a
   `pnpm-lock.yaml`. `npm` mostly works but is unsupported and risks
   lockfile drift.
-- **Rust stable** — only if you're touching the Tauri desktop shell
-  (`src-tauri/`). `just tauri-dev` and `just tauri-build` build the
+- **Rust stable (1.98+ for desktop builds, 1.85+ for `core/`)** — only if you're touching the Tauri desktop shell
+  (`src-tauri/`) or Rust backend (`core/`). `just tauri-dev` and `just tauri-build` build the
   desktop app, which serves itself from the Rust core and needs nothing
-  else: no bundled Node, nothing to fetch.
+  else: no bundled Node, nothing to fetch. (On macOS 27, Homebrew Rust builds
+  also need LLVM 23+, such as Homebrew 1.100.1+.)
 
 ## Getting started
 

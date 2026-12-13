@@ -13,8 +13,7 @@ Rust lockfiles separately with `cargo audit --file <lockfile>`.
   `@storybook/nextjs-vite 11.0.5` (which removes `node-polyfill-webpack-plugin`
   and `html-webpack-plugin`). Upgrading `ultracite` to `7.12.4` dropped the
   legacy `eslint` / `cross-spawn` / `minimatch` / `glob 13` chain and bumped
-  `zod`, and `pnpm-workspace.yaml` pins `terser@5` to `>=5.51.3` for
-  `GHSA-6jpm-p5cq-9q44`.
+  `zod`, and dropping webpack removed `terser` from the lockfile altogether.
 - **Rust (`cargo audit` across `core/Cargo.lock`, `src-tauri/Cargo.lock`,
   `scripts/verify-updater/Cargo.lock`):** 0 vulnerabilities.
   - The previously blocked `glib 0.18.5` advisory

@@ -7,13 +7,14 @@ import { withTauriEnv } from "./decorators/with-tauri-env";
 import { withTheme } from "./decorators/with-theme";
 
 const preview: Preview = {
-  // Storybook 10 ignores `globalTypes[*].defaultValue`. Initial toolbar
+  // Storybook 10+ ignores `globalTypes[*].defaultValue`. Initial toolbar
   // values must live here at the preview level — otherwise the toolbar
   // can't update the global state on subsequent clicks and the canvas
   // gets stuck on whatever was first selected.
   initialGlobals: {
     theme: "system",
     locale: "en",
+    backgrounds: { value: "app" },
   },
   parameters: {
     layout: "centered",
@@ -24,12 +25,11 @@ const preview: Preview = {
       },
     },
     backgrounds: {
-      values: [
-        { name: "app", value: "var(--bg)" },
-        { name: "card", value: "var(--bg-2)" },
-        { name: "elevated", value: "var(--bg-3)" },
-      ],
-      default: "app",
+      options: {
+        app: { name: "app", value: "var(--bg)" },
+        card: { name: "card", value: "var(--bg-2)" },
+        elevated: { name: "elevated", value: "var(--bg-3)" },
+      },
     },
     a11y: {
       // Keep the default ruleset; surface violations inline for review.

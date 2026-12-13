@@ -374,10 +374,22 @@ test("the release signs the archive packed from the verified bundle, and the dra
   assert.equal(evidence.asset, arm.name);
   assert.equal(evidence.commit, COMMIT);
   assert.equal(evidence.dryRun, false);
-  // The signature is over these bytes and made with the app's key.
+  // The signature is over these bytes, made with the app's key, and binds
+  // the app version into the signed trusted comment.
   const key = path.join(fx.dir, "public-key");
   writeFileSync(key, signingKeys().release.pubkey);
   execFileSync(verifier, [key, `${archive}.sig`, archive]);
+  const decodedSig = Buffer.from(
+    readFileSync(`${archive}.sig`, "utf8").trim(),
+    "base64"
+  ).toString("utf8");
+  assert.match(
+    decodedSig,
+    new RegExp(
+      `^trusted comment:.*\\tversion:${fx.version.replaceAll(".", "\\.")}(?:\\t|$)`,
+      "m"
+    )
+  );
   // Both the bundle and the unpacked copy were checked, and the staple.
   const codesigned = fx.calls().filter((call) => call[0] === "codesign");
   assert.ok(

@@ -11,7 +11,6 @@
 #   • tesseract.js   — no language data
 #   • @swc/core      — no platform binary
 #   • @parcel/watcher — no native fsevents
-#   • unrs-resolver  — no native binding
 #   • @tauri-apps/cli — no platform binary
 # When pnpm prompts to approve a NEW dep, run `pnpm approve-builds`
 # interactively (it writes back here) or add `'<name>': true` below.
@@ -22,12 +21,12 @@ allowBuilds:
   '@swc/core': true
   '@tauri-apps/cli': true
   better-sqlite3: true
-  core-js-pure: false
   esbuild: true
   sharp: true
   tesseract.js: true
-  unrs-resolver: true
 
+# `@tauri-apps/cli@2.13.1` was published 2026-12-12T22:53Z, inside pnpm 11's
+# default 24 h minimum-release-age window. Safe to remove after 2026-12-13T23:00Z.
 minimumReleaseAgeExclude:
   - '@tauri-apps/cli-darwin-arm64@2.13.1'
   - '@tauri-apps/cli-darwin-x64@2.13.1'
@@ -54,13 +53,11 @@ minimumReleaseAgeExclude:
 # `^8.5.12` happily resolved to 8.5.17 in the committed lockfile, so the
 # floor has to move with the advisory.
 #
-# `@babel/core@7` is force-resolved to the patched 7.29 line. Next pins it
-# transitively at 7.29.0 (next > styled-jsx > @babel/core), which
-# `pnpm audit --prod` rejects for GHSA-4x5r-pxfx-6jf8 (arbitrary file read
-# via a sourceMappingURL comment, fixed in 7.29.1). Keeping this scoped to
-# v7 (rather than forcing v8) preserves compatibility with Storybook 11's
-# `react-docgen` fallback, which calls Babel 7's synchronous
-# `loadPartialConfig` (removed in Babel 8).
+# `@babel/core@7` is force-resolved to the patched 7.29 line so consumers
+# requesting v7 (notably Storybook 11's `react-docgen` fallback, which calls
+# Babel 7's synchronous `loadPartialConfig`, removed in Babel 8) stay patched
+# against GHSA-4x5r-pxfx-6jf8 (fixed in 7.29.1) without being forced onto v8.
+# Next's optional `styled-jsx` peer resolves `@babel/core` v8 independently.
 #
 # `sharp` is forced to the patched 0.35 line. Next (even 16.2.11) still
 # pinned it transitively at ^0.34.5 (next > sharp, used by the image
@@ -90,7 +87,3 @@ overrides:
   sharp: ^0.35.5
   nanoid: ^3.3.18
   source-map-js: ^1.2.2
-
-  # Security patch floor for Vite's `terser` dependency (GHSA-6jpm-p5cq-9q44:
-  # input sourcemap sourcesContent leak, fixed in 5.51.3).
-  'terser@5': ^5.51.3
