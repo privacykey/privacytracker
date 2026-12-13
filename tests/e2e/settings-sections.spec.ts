@@ -18,11 +18,9 @@ import { expect, type Page, test } from "@playwright/test";
  * typechecks cleanly, passes every unit test, and silently removes a
  * control from the page. These specs assert the things that would break.
  *
- * Deliberately structural rather than behavioural: it asserts that every
- * section the sidebar advertises actually renders with content, that the
- * page mounts without runtime errors, and that the documented hash
- * deep-links still work. Per-control behaviour stays with the unit tests
- * that already cover each route.
+ * This checks navigation, section content, runtime errors and published
+ * deep links. Per-control behaviour stays with the unit tests that already
+ * cover each route.
  *
  * The section list is NOT hardcoded — it is read from the rendered
  * sidebar. Add or flag-gate a section and this spec follows along, which
@@ -214,6 +212,110 @@ browserFlow(
 );
 
 browserFlow(
+  "settings: the sidebar stays put at the last card and across groups",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/sync#region");
+    const sidebar = page.locator(".settings-sidebar");
+    const links = sidebar.locator(".settings-sidebar-nav");
+    const sidebarTop = () =>
+      sidebar.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await expect(page.locator("#region")).toBeInViewport();
+    const top = await sidebarTop();
+
+    // The short sync group used to push the whole column above the nav.
+    await sidebar.locator('a[href="#sync-status"]').click();
+    await expect(page.locator("#sync-status")).toBeInViewport({ ratio: 0.9 });
+    await page.evaluate(() =>
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: "instant",
+      })
+    );
+    expect(await sidebarTop()).toBe(top);
+
+    // Scroll the links independently, then follow one into another group.
+    await links.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const offset = await links.evaluate((el) => el.scrollTop);
+    expect(offset).toBeGreaterThan(0);
+    await sidebar.locator('a[href$="#backup"]').click();
+    await expect(page.locator("#backup")).toBeInViewport();
+    await expect(sidebar.locator('[aria-current="true"]')).toHaveAttribute(
+      "href",
+      "#backup"
+    );
+    expect(await sidebarTop()).toBe(top);
+    expect(await links.evaluate((el) => el.scrollTop)).toBe(offset);
+  }
+);
+
+browserFlow(
+  "settings: Back reaches the selected section after a fast group switch",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await page.goto("/dashboard/settings/sync#region");
+    const sidebar = page.locator(".settings-sidebar");
+    await expect(page.locator("#region")).toBeInViewport();
+    // Leave while the in-page scroll is still moving. WebKit can restore
+    // that intermediate offset after React has committed the previous page.
+    await sidebar.locator('a[href="#sync-status"]').click();
+    await sidebar.locator('a[href$="#ai-summaries"]').click();
+    await expect(page.locator("#ai-summaries")).toBeInViewport();
+    await page.goBack();
+    await expect(page.locator("#sync-status")).toBeInViewport();
+    await expect(sidebar.locator('[aria-current="true"]')).toHaveAttribute(
+      "href",
+      "#sync-status"
+    );
+  }
+);
+
+browserFlow(
+  "settings: a late diagnostics response keeps the selected heading in place",
+  async ({ page }) => {
+    const diagnostics = Promise.withResolvers<void>();
+    await page.route("**/api/deployment/diagnostics", async (route) => {
+      await diagnostics.promise;
+      await route.continue();
+    });
+    await page.goto("/dashboard/settings/sync");
+    await page.locator('.settings-sidebar a[href$="#backup"]').click();
+    const top = () =>
+      page
+        .locator("#backup")
+        .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await expect(page.locator("#backup")).toBeInViewport();
+    const start = await top();
+    diagnostics.resolve();
+    await expect(page.locator(".deployment-diagnostics-grid")).toBeVisible();
+    await expect.poll(top).toBe(start);
+  }
+);
+
+browserFlow(
+  "settings: switching groups keeps the filter and lets the user scroll away",
+  async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/sync");
+    const filter = page.locator('.settings-sidebar input[type="search"]');
+    await filter.fill("privacy-profile");
+    await page.locator('.settings-sidebar a[href$="#privacy-profile"]').click();
+    await expect(page.locator("#focus")).toBeVisible();
+    await expect(page.locator("#privacy-profile")).toBeInViewport();
+    await expect(filter).toHaveValue("privacy-profile");
+
+    // The old 120/320/700ms retries pulled the page back to the link even
+    // after the reader had moved on. Check past that last retry.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+);
+
+browserFlow(
   "settings: legacy hash deep-links redirect to the owning route",
   async ({ page }) => {
     // `/privacy-policy` links to `#ai-summaries` and the bell links to
@@ -222,13 +324,6 @@ browserFlow(
     // whichever group route now owns the section — including the anchor,
     // which is the part a server redirect could never do (fragments are
     // never sent to the server).
-    //
-    // This replaces a weaker assertion. The old spec could only check that
-    // the page had scrolled somewhere, because the anchor sat far down a
-    // 23-section page and the sidebar's scroll retries gave up at 700ms
-    // while later sections were still loading and shifting it. On a
-    // per-group route the section is one of five, so "did we land on the
-    // right section" is answerable directly.
     const expected: Record<string, string> = {
       "ai-summaries": "policies",
       "ai-timeouts": "admin",
@@ -249,7 +344,7 @@ browserFlow(
 
       const target = page.locator(`#${id}`);
       await expect(target).toHaveCount(1);
-      await expect(target).toBeVisible();
+      await expect(target).toBeInViewport();
     }
   }
 );

@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import Nav from "../../../components/Nav";
-import RequireAppsGate from "../../../components/RequireAppsGate";
 import SettingsView from "../../../components/SettingsView";
 
 export const metadata: Metadata = {
@@ -18,12 +16,5 @@ export const metadata: Metadata = {
  * same arrangement the import-history route has used since before the split.
  */
 export default function SettingsSyncPage() {
-  return (
-    <>
-      <Nav />
-      <RequireAppsGate>
-        <SettingsView viewMode="sync" />
-      </RequireAppsGate>
-    </>
-  );
+  return <SettingsView viewMode="sync" />;
 }

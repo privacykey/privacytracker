@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import Nav from "../../../components/Nav";
-import RequireAppsGate from "../../../components/RequireAppsGate";
 import SettingsView from "../../../components/SettingsView";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -23,12 +21,5 @@ export async function generateMetadata(): Promise<Metadata> {
  * "Unmatched apps to review", and "Import needs attention" all land here.
  */
 export default function ImportHistoryPage() {
-  return (
-    <>
-      <Nav />
-      <RequireAppsGate>
-        <SettingsView viewMode="import-history" />
-      </RequireAppsGate>
-    </>
-  );
+  return <SettingsView viewMode="import-history" />;
 }

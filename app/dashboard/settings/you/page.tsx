@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import Nav from "../../../components/Nav";
-import RequireAppsGate from "../../../components/RequireAppsGate";
 import SettingsView from "../../../components/SettingsView";
 import YourFocusCard from "../../../components/YourFocusCard";
 
@@ -19,12 +17,5 @@ export const metadata: Metadata = {
  * same arrangement the import-history route has used since before the split.
  */
 export default function SettingsYouPage() {
-  return (
-    <>
-      <Nav />
-      <RequireAppsGate>
-        <SettingsView focusCard={<YourFocusCard />} viewMode="you" />
-      </RequireAppsGate>
-    </>
-  );
+  return <SettingsView focusCard={<YourFocusCard />} viewMode="you" />;
 }

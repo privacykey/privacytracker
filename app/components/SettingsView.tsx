@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,7 +25,6 @@ import { useImportQueue } from "./ImportQueueProvider";
 import SettingsAutoSaveToast, {
   pushSettingsToast,
 } from "./SettingsAutoSaveToast";
-import SettingsSidebar from "./SettingsSidebar";
 import AccessibilityLabelsSection from "./settings/AccessibilityLabelsSection";
 import AiSummariesSection from "./settings/AiSummariesSection";
 import BackupSection from "./settings/BackupSection";
@@ -1074,7 +1072,7 @@ export default function SettingsView({
   // re-navigation still opens the accordion.
   //
   // The same useEffect handles the `#ai-summaries` deep-link from the
-  // /privacy-policy page — it scrolls the card into view and flashes it
+  // /privacy-policy page — SettingsSidebar positions the card and we flash it
   // with the same pulse animation as the Privacy Map cards. The pulse is
   // fired by toggling the `.settings-section-pulse` class (defined in
   // globals.css) via the shared scroll-pulse helper, which owns the
@@ -1089,7 +1087,7 @@ export default function SettingsView({
       if (hash === "#ai-timeouts") {
         setAdvancedAiOpen(true);
       }
-      // Each hash that targets a section by id — scroll + flash. Apply
+      // Each hash that targets a section by id gets a flash. Apply
       // the same pulse animation the Privacy Map deep-links use so the
       // user can see WHERE on the page they landed.
       //
@@ -1113,7 +1111,7 @@ export default function SettingsView({
         cancelPulse?.();
         cancelPulse = scrollPulse(el, {
           className: "settings-section-pulse",
-          block: "start",
+          scroll: false,
         });
       }
     };
@@ -1539,7 +1537,7 @@ export default function SettingsView({
   });
 
   return (
-    <div className="page-container">
+    <>
       {/* Bottom-center toast that confirms inline auto-saves. The
           renovated SettingsView removes per-section "Save" buttons
           in favour of save-on-blur / save-on-change semantics — this
@@ -1548,635 +1546,590 @@ export default function SettingsView({
           into the toggle below the page subtitle. */}
       <SettingsAutoSaveToast mirrorToTaskCenter={autosaveLogToTaskCenter} />
 
-      <div className="page-header">
-        {viewMode === "import-history" ? (
-          <div>
-            <Link
-              aria-label={tSettings("back_aria")}
-              className="page-header-back"
-              href="/dashboard/settings"
+      <div className="settings-content">
+        {settingsLoadError && (
+          <div
+            className="settings-section"
+            role="alert"
+            style={{
+              borderColor: "var(--danger, #e53e3e)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <span>{settingsLoadError}</span>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => void loadSettings()}
+              type="button"
             >
-              {tSettings("back_to_settings")}
-            </Link>
-            <h1 className="page-title">{tSettings("import_history_title")}</h1>
-            <p className="page-subtitle">
-              {tSettings("import_history_subtitle")}
-            </p>
-          </div>
-        ) : (
-          <div>
-            <h1 className="page-title">{tSettings("page_title")}</h1>
-            <p className="page-subtitle">{tSettings("page_subtitle")}</p>
-            {/* The "Also log settings auto-saves to the Task Center"
-                toggle used to live here as a small chip beneath the
-                page subtitle. It's been moved into the Notifications
-                section — that's where users naturally look for "where
-                does this notice show up" controls. */}
+              {tSettings("load_retry")}
+            </button>
           </div>
         )}
-      </div>
+        {showGroup("you") && (
+          <>
+            {/* Round 3 PR 3: server-rendered Your Focus card sits at the top of
+        Settings. Mounts before the "You" heading so it reads as the
+        primary control. */}
+            {settingsFocusPickerOn && focusCard}
+            {desktopAppSectionOn && <DesktopAppSection />}
+            {/* Date format picker — gated by `flag.settings.date_format.user_preference`. */}
+            {settingsDateFormatPrefOn && (
+              <div className="settings-section" id="date-format">
+                <h2 className="settings-section-title">
+                  {tSections("date_format")}
+                </h2>
+                <DateFormatPicker />
+              </div>
+            )}
+            {/* The legacy "Your Focus" intent picker used to render here. It was
+        superseded by the YourFocusCard at the top of the page (chip
+        strip + Adjust → /dashboard/settings/focus) per
+        https://docs.privacytracker.privacykey.org/develop/feature-flags, and the duplicate radio
+        group was scheduled for removal in PR 5 but had stuck around.
+        Removed in this pass; YourFocusCard owns the focus surface. */}
+            <LanguageSection />
 
-      <div
-        className={`settings-layout${viewMode === "import-history" ? " settings-layout-standalone" : ""}`}
-      >
-        {/* The sidebar is the cross-route navigation, so every group
-            route needs it — only import-history is standalone, with its
-            own back link. */}
-        {viewMode !== "import-history" && <SettingsSidebar />}
-
-        <div className="settings-content">
-          {settingsLoadError && (
-            <div
-              className="settings-section"
-              role="alert"
-              style={{
-                borderColor: "var(--danger, #e53e3e)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <span>{settingsLoadError}</span>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => void loadSettings()}
-                type="button"
+            {/* Privacy Profile — the per-category threshold picker from onboarding.
+        Lives on its own endpoint so we don't bloat /api/settings; see
+        lib/privacy-profile-server.ts. */}
+            {settingsProfilesPrivacyOn && (
+              <div
+                className="settings-section privacy-profile-section"
+                id="privacy-profile"
               >
-                {tSettings("load_retry")}
-              </button>
-            </div>
-          )}
-          {showGroup("you") && (
-            <>
-              {/* Round 3 PR 3: server-rendered Your Focus card sits at the top of
-          Settings. Mounts before the "You" heading so it reads as the
-          primary control. */}
-              {settingsFocusPickerOn && focusCard}
-              {desktopAppSectionOn && <DesktopAppSection />}
-              {/* Date format picker — gated by `flag.settings.date_format.user_preference`. */}
-              {settingsDateFormatPrefOn && (
-                <div className="settings-section" id="date-format">
-                  <h2 className="settings-section-title">
-                    {tSections("date_format")}
-                  </h2>
-                  <DateFormatPicker />
-                </div>
-              )}
-              {/* The legacy "Your Focus" intent picker used to render here. It was
-          superseded by the YourFocusCard at the top of the page (chip
-          strip + Adjust → /dashboard/settings/focus) per
-          https://docs.privacytracker.privacykey.org/develop/feature-flags, and the duplicate radio
-          group was scheduled for removal in PR 5 but had stuck around.
-          Removed in this pass; YourFocusCard owns the focus surface. */}
-              <LanguageSection />
+                <h2 className="settings-section-title">
+                  {tSections("privacy_profile")}
+                </h2>
+                <p className="settings-section-subtitle">
+                  {tSub("privacy_profile")}
+                </p>
 
-              {/* Privacy Profile — the per-category threshold picker from onboarding.
-          Lives on its own endpoint so we don't bloat /api/settings; see
-          lib/privacy-profile-server.ts. */}
-              {settingsProfilesPrivacyOn && (
-                <div
-                  className="settings-section privacy-profile-section"
-                  id="privacy-profile"
-                >
-                  <h2 className="settings-section-title">
-                    {tSections("privacy_profile")}
-                  </h2>
-                  <p className="settings-section-subtitle">
-                    {tSub("privacy_profile")}
-                  </p>
-
-                  {/* Master on/off for the whole profile. Rendered as a custom switch
-            (not a .settings-checkbox-row) so the control visually reads as a
-            primary power toggle for the whole section — distinct from the
-            per-item checkbox rows used for notifications below. */}
-                  <div className="privacy-profile-toggle-row">
-                    <button
-                      aria-checked={profileEnabled}
-                      aria-label={tAria("use_privacy_profile")}
-                      className={`switch-toggle${profileEnabled ? " is-on" : ""}`}
-                      disabled={privacyProfileAutoSave.saving}
-                      // Master switch: flipping triggers an immediate save
-                      // (skip the editor debounce — toggle is a discrete user
-                      // intent). The skip rules in `runPrivacyProfileSave`
-                      // still apply: nothing saves if the dirty / empty checks
-                      // say there's nothing meaningful to persist.
-                      onClick={() => {
-                        const next = !profileEnabled;
-                        setProfileEnabled(next);
-                        runPrivacyProfileSave(next, profile);
-                      }}
-                      role="switch"
-                      type="button"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="switch-toggle-thumb"
-                      />
-                    </button>
-                    <div className="privacy-profile-toggle-label">
-                      <div className="privacy-profile-toggle-title">
-                        {tPrivProfile("toggle_title")}
-                      </div>
-                      <div className="privacy-profile-toggle-hint">
-                        {profileEnabled
-                          ? tPrivProfile("hint_on")
-                          : tPrivProfile("hint_off")}
-                      </div>
+                {/* Master on/off for the whole profile. Rendered as a custom switch
+          (not a .settings-checkbox-row) so the control visually reads as a
+          primary power toggle for the whole section — distinct from the
+          per-item checkbox rows used for notifications below. */}
+                <div className="privacy-profile-toggle-row">
+                  <button
+                    aria-checked={profileEnabled}
+                    aria-label={tAria("use_privacy_profile")}
+                    className={`switch-toggle${profileEnabled ? " is-on" : ""}`}
+                    disabled={privacyProfileAutoSave.saving}
+                    // Master switch: flipping triggers an immediate save
+                    // (skip the editor debounce — toggle is a discrete user
+                    // intent). The skip rules in `runPrivacyProfileSave`
+                    // still apply: nothing saves if the dirty / empty checks
+                    // say there's nothing meaningful to persist.
+                    onClick={() => {
+                      const next = !profileEnabled;
+                      setProfileEnabled(next);
+                      runPrivacyProfileSave(next, profile);
+                    }}
+                    role="switch"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="switch-toggle-thumb" />
+                  </button>
+                  <div className="privacy-profile-toggle-label">
+                    <div className="privacy-profile-toggle-title">
+                      {tPrivProfile("toggle_title")}
+                    </div>
+                    <div className="privacy-profile-toggle-hint">
+                      {profileEnabled
+                        ? tPrivProfile("hint_on")
+                        : tPrivProfile("hint_off")}
                     </div>
                   </div>
-
-                  {profileEnabled && (
-                    <PrivacyProfileEditor
-                      disabled={privacyProfileAutoSave.saving}
-                      // Field edits are debounced — typing through the editor
-                      // emits one onChange per keystroke; we wait 500 ms after
-                      // the last edit before saving. No more Save button.
-                      onChange={(next) => {
-                        setProfile(next);
-                        schedulePrivacyProfileSave(profileEnabled, next);
-                      }}
-                      value={profile}
-                    />
-                  )}
-
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 10,
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      marginTop: 12,
-                    }}
-                  >
-                    {(() => {
-                      const currentPayload = profileEnabled
-                        ? sanitizeProfile(profile)
-                        : null;
-                      const isDirty =
-                        JSON.stringify(currentPayload) !==
-                        JSON.stringify(savedProfile);
-                      const emptyProfile =
-                        profileEnabled &&
-                        Object.values(profile).every(
-                          (v) => typeof v !== "string"
-                        );
-                      // Save button removed — toggle saves on click,
-                      // editor saves on debounced change. The status pills
-                      // below stay for at-a-glance feedback when the
-                      // bottom-center toast has already faded out.
-                      return (
-                        <>
-                          {!isDirty && savedProfile && (
-                            <span
-                              style={{ fontSize: 13, color: "var(--text-2)" }}
-                            >
-                              {tPrivProfile("saved_count", {
-                                count: Object.values(savedProfile).filter(
-                                  (v) => typeof v === "string"
-                                ).length,
-                              })}
-                            </span>
-                          )}
-                          {!(isDirty || savedProfile) && (
-                            <span
-                              style={{ fontSize: 13, color: "var(--text-2)" }}
-                            >
-                              {tPrivProfile("unsaved_no_profile")}
-                            </span>
-                          )}
-                          {emptyProfile && (
-                            <span
-                              style={{ fontSize: 13, color: "var(--warning)" }}
-                            >
-                              {tPrivProfile("empty_warn")}
-                            </span>
-                          )}
-                        </>
-                      );
-                    })()}
-                  </div>
                 </div>
-              )}
 
-              {/* Accessibility Profile — per-feature required / nice picker. Parallels
-          Privacy Profile but targets the accessibility shelf. Lives on its own
-          endpoint (see lib/accessibility-profile-server.ts). Missing keys =
-          "no preference" so only the features the user explicitly cares about
-          contribute to mismatch calculations. */}
-              {settingsProfilesAccessibilityOn && (
+                {profileEnabled && (
+                  <PrivacyProfileEditor
+                    disabled={privacyProfileAutoSave.saving}
+                    // Field edits are debounced — typing through the editor
+                    // emits one onChange per keystroke; we wait 500 ms after
+                    // the last edit before saving. No more Save button.
+                    onChange={(next) => {
+                      setProfile(next);
+                      schedulePrivacyProfileSave(profileEnabled, next);
+                    }}
+                    value={profile}
+                  />
+                )}
+
                 <div
-                  className="settings-section privacy-profile-section"
-                  id="accessibility-profile"
-                >
-                  <h2 className="settings-section-title">
-                    {tSections("accessibility_profile")}
-                  </h2>
-                  <p className="settings-section-subtitle">
-                    {tSub("accessibility_profile")}
-                  </p>
-
-                  <div className="privacy-profile-toggle-row">
-                    <button
-                      aria-checked={a11yProfileEnabled}
-                      aria-label={tAria("use_a11y_profile")}
-                      className={`switch-toggle${a11yProfileEnabled ? " is-on" : ""}`}
-                      disabled={a11yProfileAutoSave.saving}
-                      onClick={() => {
-                        const next = !a11yProfileEnabled;
-                        setA11yProfileEnabled(next);
-                        runA11yProfileSave(next, a11yProfile);
-                      }}
-                      role="switch"
-                      type="button"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="switch-toggle-thumb"
-                      />
-                    </button>
-                    <div className="privacy-profile-toggle-label">
-                      <div className="privacy-profile-toggle-title">
-                        {tA11yProfile("toggle_title")}
-                      </div>
-                      <div className="privacy-profile-toggle-hint">
-                        {a11yProfileEnabled
-                          ? tA11yProfile("hint_on")
-                          : tA11yProfile("hint_off")}
-                      </div>
-                    </div>
-                  </div>
-
-                  {a11yProfileEnabled && (
-                    <AccessibilityProfileEditor
-                      disabled={a11yProfileAutoSave.saving}
-                      onChange={(next) => {
-                        setA11yProfile(next);
-                        scheduleA11yProfileSave(a11yProfileEnabled, next);
-                      }}
-                      value={a11yProfile}
-                    />
-                  )}
-
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 10,
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      marginTop: 12,
-                    }}
-                  >
-                    {(() => {
-                      const currentPayload = a11yProfileEnabled
-                        ? sanitizeA11yProfile(a11yProfile)
-                        : null;
-                      const isDirty =
-                        JSON.stringify(currentPayload) !==
-                        JSON.stringify(savedA11yProfile);
-                      const emptyProfile =
-                        a11yProfileEnabled &&
-                        Object.values(a11yProfile).every(
-                          (v) => typeof v !== "string"
-                        );
-                      // Save button removed — same auto-save pattern as Privacy
-                      // Profile above. Status pills remain for offline-after-fade
-                      // feedback.
-                      return (
-                        <>
-                          {!isDirty && savedA11yProfile && (
-                            <span
-                              style={{ fontSize: 13, color: "var(--text-2)" }}
-                            >
-                              {tA11yProfile("saved_count", {
-                                count: Object.values(savedA11yProfile).filter(
-                                  (v) => typeof v === "string"
-                                ).length,
-                              })}
-                            </span>
-                          )}
-                          {!(isDirty || savedA11yProfile) && (
-                            <span
-                              style={{ fontSize: 13, color: "var(--text-2)" }}
-                            >
-                              {tA11yProfile("unsaved_no_profile")}
-                            </span>
-                          )}
-                          {emptyProfile && (
-                            <span
-                              style={{ fontSize: 13, color: "var(--warning)" }}
-                            >
-                              {tA11yProfile("empty_warn")}
-                            </span>
-                          )}
-                        </>
-                      );
-                    })()}
-                  </div>
-                </div>
-              )}
-
-              {/* Notifications — choose which types the bell surfaces. Label
-          changes and policy updates are `flag.notifications.types.*` flags,
-          which the server applies too (no policy notification is written
-          while that flag is off). The other five are a JSON blob under
-          `notification_prefs` in app_settings (see app/api/notification-prefs):
-          toggling one of those off just hides it in the bell — the row is
-          still written to the DB, so turning the toggle back on immediately
-          re-surfaces anything that fired while the type was muted. */}
-              {settingsNotificationsPrefsOn && (
-                <NotificationPrefsSection
-                  autosaveLogToTaskCenter={autosaveLogToTaskCenter}
-                  delivery={{
-                    webhookUrl,
-                    setWebhookUrl,
-                    webhookUrlSet,
-                    webhookFormat,
-                    setWebhookFormat,
-                    webhookFrequency,
-                    setWebhookFrequency,
-                    savingWebhook: webhookAutoSave.saving,
-                    onSaveWebhook: async (next) => {
-                      await webhookAutoSave.save(next);
-                    },
-                    quietHoursStart,
-                    setQuietHoursStart,
-                    quietHoursEnd,
-                    setQuietHoursEnd,
-                    savingQuietHours: quietHoursAutoSave.saving,
-                    onSaveQuietHours: async (start, end) => {
-                      await quietHoursAutoSave.save({ start, end });
-                    },
+                  style={{
+                    display: "flex",
+                    gap: 10,
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    marginTop: 12,
                   }}
-                  notificationPrefs={notificationPrefs}
-                  notificationPrefsAutoSave={notificationPrefsAutoSave}
-                  onAutosaveLogToggle={onAutosaveLogToggle}
-                  savedNotificationPrefs={savedNotificationPrefs}
-                  scheduleNotificationPrefsSave={scheduleNotificationPrefsSave}
-                  setNotificationPrefs={setNotificationPrefs}
-                />
-              )}
-            </>
-          )}
-          {showGroup("sync") && (
-            <>
-              {/* Sync Schedule */}
-              {settingsSyncScheduleOn && (
-                <SyncScheduleSection
-                  autoSave={scheduleAutoSave}
-                  onRadioKeyDown={scheduleRadioKeyDown}
-                  schedule={schedule}
-                  setSchedule={setSchedule}
-                  status={status}
-                />
-              )}
+                >
+                  {(() => {
+                    const currentPayload = profileEnabled
+                      ? sanitizeProfile(profile)
+                      : null;
+                    const isDirty =
+                      JSON.stringify(currentPayload) !==
+                      JSON.stringify(savedProfile);
+                    const emptyProfile =
+                      profileEnabled &&
+                      Object.values(profile).every(
+                        (v) => typeof v !== "string"
+                      );
+                    // Save button removed — toggle saves on click,
+                    // editor saves on debounced change. The status pills
+                    // below stay for at-a-glance feedback when the
+                    // bottom-center toast has already faded out.
+                    return (
+                      <>
+                        {!isDirty && savedProfile && (
+                          <span
+                            style={{ fontSize: 13, color: "var(--text-2)" }}
+                          >
+                            {tPrivProfile("saved_count", {
+                              count: Object.values(savedProfile).filter(
+                                (v) => typeof v === "string"
+                              ).length,
+                            })}
+                          </span>
+                        )}
+                        {!(isDirty || savedProfile) && (
+                          <span
+                            style={{ fontSize: 13, color: "var(--text-2)" }}
+                          >
+                            {tPrivProfile("unsaved_no_profile")}
+                          </span>
+                        )}
+                        {emptyProfile && (
+                          <span
+                            style={{ fontSize: 13, color: "var(--warning)" }}
+                          >
+                            {tPrivProfile("empty_warn")}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
 
-              {/* App Store Region */}
-              {settingsSyncRegionOn && (
-                <RegionSection
-                  autoSave={countryAutoSave}
-                  country={country}
-                  languageSuggestion={languageSuggestion}
-                  onDismissLanguageSuggestion={() =>
-                    setLanguageSuggestion(null)
-                  }
-                  savedCountry={savedCountry}
-                  setCountry={setCountry}
-                />
-              )}
+            {/* Accessibility Profile — per-feature required / nice picker. Parallels
+        Privacy Profile but targets the accessibility shelf. Lives on its own
+        endpoint (see lib/accessibility-profile-server.ts). Missing keys =
+        "no preference" so only the features the user explicitly cares about
+        contribute to mismatch calculations. */}
+            {settingsProfilesAccessibilityOn && (
+              <div
+                className="settings-section privacy-profile-section"
+                id="accessibility-profile"
+              >
+                <h2 className="settings-section-title">
+                  {tSections("accessibility_profile")}
+                </h2>
+                <p className="settings-section-subtitle">
+                  {tSub("accessibility_profile")}
+                </p>
 
-              {/*
-        Accessibility Labels. Apple started publishing an "Accessibility"
-        nutrition-label shelf in 2025 (VoiceOver / Voice Control / Larger
-        Text / etc.). The scraper always captures it so the data is
-        retained; this toggle only decides whether the chip, stats card,
-        and grid filter are rendered. Sits between the App Store Region
-        section (which shapes what we scrape) and Sync Status (which shapes
-        when) because it straddles both.
-      */}
-              <AccessibilityLabelsSection
-                saveTrackAccessibility={saveTrackAccessibility}
-                trackAccessibility={trackAccessibility}
-                trackAccessibilityAutoSave={trackAccessibilityAutoSave}
+                <div className="privacy-profile-toggle-row">
+                  <button
+                    aria-checked={a11yProfileEnabled}
+                    aria-label={tAria("use_a11y_profile")}
+                    className={`switch-toggle${a11yProfileEnabled ? " is-on" : ""}`}
+                    disabled={a11yProfileAutoSave.saving}
+                    onClick={() => {
+                      const next = !a11yProfileEnabled;
+                      setA11yProfileEnabled(next);
+                      runA11yProfileSave(next, a11yProfile);
+                    }}
+                    role="switch"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="switch-toggle-thumb" />
+                  </button>
+                  <div className="privacy-profile-toggle-label">
+                    <div className="privacy-profile-toggle-title">
+                      {tA11yProfile("toggle_title")}
+                    </div>
+                    <div className="privacy-profile-toggle-hint">
+                      {a11yProfileEnabled
+                        ? tA11yProfile("hint_on")
+                        : tA11yProfile("hint_off")}
+                    </div>
+                  </div>
+                </div>
+
+                {a11yProfileEnabled && (
+                  <AccessibilityProfileEditor
+                    disabled={a11yProfileAutoSave.saving}
+                    onChange={(next) => {
+                      setA11yProfile(next);
+                      scheduleA11yProfileSave(a11yProfileEnabled, next);
+                    }}
+                    value={a11yProfile}
+                  />
+                )}
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 10,
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    marginTop: 12,
+                  }}
+                >
+                  {(() => {
+                    const currentPayload = a11yProfileEnabled
+                      ? sanitizeA11yProfile(a11yProfile)
+                      : null;
+                    const isDirty =
+                      JSON.stringify(currentPayload) !==
+                      JSON.stringify(savedA11yProfile);
+                    const emptyProfile =
+                      a11yProfileEnabled &&
+                      Object.values(a11yProfile).every(
+                        (v) => typeof v !== "string"
+                      );
+                    // Save button removed — same auto-save pattern as Privacy
+                    // Profile above. Status pills remain for offline-after-fade
+                    // feedback.
+                    return (
+                      <>
+                        {!isDirty && savedA11yProfile && (
+                          <span
+                            style={{ fontSize: 13, color: "var(--text-2)" }}
+                          >
+                            {tA11yProfile("saved_count", {
+                              count: Object.values(savedA11yProfile).filter(
+                                (v) => typeof v === "string"
+                              ).length,
+                            })}
+                          </span>
+                        )}
+                        {!(isDirty || savedA11yProfile) && (
+                          <span
+                            style={{ fontSize: 13, color: "var(--text-2)" }}
+                          >
+                            {tA11yProfile("unsaved_no_profile")}
+                          </span>
+                        )}
+                        {emptyProfile && (
+                          <span
+                            style={{ fontSize: 13, color: "var(--warning)" }}
+                          >
+                            {tA11yProfile("empty_warn")}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {/* Notifications — choose which types the bell surfaces. Label
+        changes and policy updates are `flag.notifications.types.*` flags,
+        which the server applies too (no policy notification is written
+        while that flag is off). The other five are a JSON blob under
+        `notification_prefs` in app_settings (see app/api/notification-prefs):
+        toggling one of those off just hides it in the bell — the row is
+        still written to the DB, so turning the toggle back on immediately
+        re-surfaces anything that fired while the type was muted. */}
+            {settingsNotificationsPrefsOn && (
+              <NotificationPrefsSection
+                autosaveLogToTaskCenter={autosaveLogToTaskCenter}
+                delivery={{
+                  webhookUrl,
+                  setWebhookUrl,
+                  webhookUrlSet,
+                  webhookFormat,
+                  setWebhookFormat,
+                  webhookFrequency,
+                  setWebhookFrequency,
+                  savingWebhook: webhookAutoSave.saving,
+                  onSaveWebhook: async (next) => {
+                    await webhookAutoSave.save(next);
+                  },
+                  quietHoursStart,
+                  setQuietHoursStart,
+                  quietHoursEnd,
+                  setQuietHoursEnd,
+                  savingQuietHours: quietHoursAutoSave.saving,
+                  onSaveQuietHours: async (start, end) => {
+                    await quietHoursAutoSave.save({ start, end });
+                  },
+                }}
+                notificationPrefs={notificationPrefs}
+                notificationPrefsAutoSave={notificationPrefsAutoSave}
+                onAutosaveLogToggle={onAutosaveLogToggle}
+                savedNotificationPrefs={savedNotificationPrefs}
+                scheduleNotificationPrefsSave={scheduleNotificationPrefsSave}
+                setNotificationPrefs={setNotificationPrefs}
               />
-
-              {/* Review-queue preferences — single toggle for the progress bar
-          shown in the Tinder-style review carousel. Tiny standalone
-          section so users can find it via "queue" search; expand later
-          if more queue prefs land. */}
-              <ReviewQueuePrefsSection
-                queueShowProgressBar={queueShowProgressBar}
-                queueShowProgressBarAutoSave={queueShowProgressBarAutoSave}
-                saveQueueShowProgressBar={saveQueueShowProgressBar}
+            )}
+          </>
+        )}
+        {showGroup("sync") && (
+          <>
+            {/* Sync Schedule */}
+            {settingsSyncScheduleOn && (
+              <SyncScheduleSection
+                autoSave={scheduleAutoSave}
+                onRadioKeyDown={scheduleRadioKeyDown}
+                schedule={schedule}
+                setSchedule={setSchedule}
+                status={status}
               />
+            )}
 
-              {/* Sync Status — manual "Sync Now" trigger + last-sync info. Shares
-          the `flag.settings.sync.schedule` gate because the manual button
-          is just an "override the timer right now" affordance for the
-          schedule above. Hiding the schedule card without hiding this one
-          would leave a dangling action with no context. */}
-              {settingsSyncScheduleOn && (
-                <SyncStatusSection
-                  status={status}
-                  syncing={syncing}
-                  triggerSync={triggerSync}
-                />
-              )}
-            </>
-          )}
-          {showGroup("policies") && (
-            <>
-              {settingsAiEnabledOn && <AiSummariesSection ai={ai} />}
-
-              {/*
-        Bulk "Privacy Policies" operations. Distinct from the App Store Sync
-        Status block above — App Store sync just refreshes the privacy-type
-        labels Apple exposes on the store page, whereas this section actually
-        fetches each developer's privacy-policy URL and (optionally) re-runs
-        the AI summary. Kept visually adjacent to "AI Policy Summaries" so
-        users discover it right where they configure the AI provider.
-        Wave I: gated behind `flag.settings.policies.throttle` since the
-        throttle config is the most visible per-card control here. The bulk
-        run-now buttons share the same gate — they're inseparable from the
-        settings card from the user's POV.
-      */}
-              {settingsPoliciesThrottleOn && (
-                <PrivacyPoliciesBulkSection
-                  force={policyBulkForce}
-                  onRun={runBulkPolicySync}
-                  running={policyBulkRunning}
-                  setForce={setPolicyBulkForce}
-                  summary={policyBulkSummary}
-                />
-              )}
-
-              {/* Policy Change Alerts */}
-              <PolicyAlertsSection
-                autoSave={policyDiffAlertDaysAutoSave}
-                days={policyDiffAlertDays}
-                onBlur={handlePolicyDiffAlertBlur}
-                setDays={setPolicyDiffAlertDays}
+            {/* App Store Region */}
+            {settingsSyncRegionOn && (
+              <RegionSection
+                autoSave={countryAutoSave}
+                country={country}
+                languageSuggestion={languageSuggestion}
+                onDismissLanguageSuggestion={() => setLanguageSuggestion(null)}
+                savedCountry={savedCountry}
+                setCountry={setCountry}
               />
+            )}
 
-              {/* Policy Scraping Kill-Switch — global on/off. Stronger than the
-          throttle (which just rate-limits). When on, every code path
-          that would fetch a privacy-policy URL is silenced, the manual
-          sync buttons return 409, and a crashed bulk-policy resume on
-          next boot is cancelled cleanly with an activity-log entry. */}
-              <PolicyScrapeKillSwitchSection
-                scrapeDisabled={scrapeDisabled}
-                scrapeDisabledAutoSave={scrapeDisabledAutoSave}
-                setScrapeDisabled={setScrapeDisabled}
+            {/*
+      Accessibility Labels. Apple started publishing an "Accessibility"
+      nutrition-label shelf in 2025 (VoiceOver / Voice Control / Larger
+      Text / etc.). The scraper always captures it so the data is
+      retained; this toggle only decides whether the chip, stats card,
+      and grid filter are rendered. Sits between the App Store Region
+      section (which shapes what we scrape) and Sync Status (which shapes
+      when) because it straddles both.
+    */}
+            <AccessibilityLabelsSection
+              saveTrackAccessibility={saveTrackAccessibility}
+              trackAccessibility={trackAccessibility}
+              trackAccessibilityAutoSave={trackAccessibilityAutoSave}
+            />
+
+            {/* Review-queue preferences — single toggle for the progress bar
+        shown in the Tinder-style review carousel. Tiny standalone
+        section so users can find it via "queue" search; expand later
+        if more queue prefs land. */}
+            <ReviewQueuePrefsSection
+              queueShowProgressBar={queueShowProgressBar}
+              queueShowProgressBarAutoSave={queueShowProgressBarAutoSave}
+              saveQueueShowProgressBar={saveQueueShowProgressBar}
+            />
+
+            {/* Sync Status — manual "Sync Now" trigger + last-sync info. Shares
+        the `flag.settings.sync.schedule` gate because the manual button
+        is just an "override the timer right now" affordance for the
+        schedule above. Hiding the schedule card without hiding this one
+        would leave a dangling action with no context. */}
+            {settingsSyncScheduleOn && (
+              <SyncStatusSection
+                status={status}
+                syncing={syncing}
+                triggerSync={triggerSync}
               />
+            )}
+          </>
+        )}
+        {showGroup("policies") && (
+          <>
+            {settingsAiEnabledOn && <AiSummariesSection ai={ai} />}
 
-              {/* Policy Scrape Throttle */}
-              <PolicyScrapeThrottleSection
-                handleScrapeThrottleBlur={handleScrapeThrottleBlur}
-                saveScrapeThrottle={saveScrapeThrottle}
-                scrapeDisabled={scrapeDisabled}
-                scrapeThrottleAutoSave={scrapeThrottleAutoSave}
-                scrapeThrottleEnabled={scrapeThrottleEnabled}
-                scrapeThrottleMinutes={scrapeThrottleMinutes}
-                setScrapeThrottleEnabled={setScrapeThrottleEnabled}
-                setScrapeThrottleMinutes={setScrapeThrottleMinutes}
+            {/*
+      Bulk "Privacy Policies" operations. Distinct from the App Store Sync
+      Status block above — App Store sync just refreshes the privacy-type
+      labels Apple exposes on the store page, whereas this section actually
+      fetches each developer's privacy-policy URL and (optionally) re-runs
+      the AI summary. Kept visually adjacent to "AI Policy Summaries" so
+      users discover it right where they configure the AI provider.
+      Wave I: gated behind `flag.settings.policies.throttle` since the
+      throttle config is the most visible per-card control here. The bulk
+      run-now buttons share the same gate — they're inseparable from the
+      settings card from the user's POV.
+    */}
+            {settingsPoliciesThrottleOn && (
+              <PrivacyPoliciesBulkSection
+                force={policyBulkForce}
+                onRun={runBulkPolicySync}
+                running={policyBulkRunning}
+                setForce={setPolicyBulkForce}
+                summary={policyBulkSummary}
               />
-            </>
-          )}
-          {viewMode === "import-history" && settingsImportHistoryOn && (
-            <ImportHistorySection ih={ih} />
-          )}
+            )}
 
-          {showGroup("admin") && (
-            <>
-              {/* Import History — full section on the standalone page, otherwise
-          a compact link card in the main Settings view. Keeping the big
-          review-and-retry UI on its own page lets the Settings landing
-          stay scannable and gives the history enough room for the
-          expandable rows + inline change-match flow. */}
-              {showGroup("admin") && settingsImportHistoryOn && (
-                <ImportHistoryLinkCard />
-              )}
+            {/* Policy Change Alerts */}
+            <PolicyAlertsSection
+              autoSave={policyDiffAlertDaysAutoSave}
+              days={policyDiffAlertDays}
+              onBlur={handlePolicyDiffAlertBlur}
+              setDays={setPolicyDiffAlertDays}
+            />
 
-              <DeploymentDiagnosticsSection
-                adminTokenConfigured={adminTokenConfigured}
-                adminTokenInput={adminTokenInput}
-                adminTokenUnlocked={adminTokenUnlocked}
-                copying={copyingDeploymentDiagnostics}
-                diagnostics={deploymentDiagnostics}
-                error={deploymentDiagnosticsError}
-                loading={deploymentDiagnosticsLoading}
-                locked={deploymentDiagnosticsLocked}
-                onClearAdminToken={clearSessionAdminToken}
-                onCopySupportBundle={copyDeploymentSupportBundle}
-                onReload={loadDeploymentDiagnostics}
-                onSaveAdminToken={saveSessionAdminToken}
-                setAdminTokenInput={setAdminTokenInput}
+            {/* Policy Scraping Kill-Switch — global on/off. Stronger than the
+        throttle (which just rate-limits). When on, every code path
+        that would fetch a privacy-policy URL is silenced, the manual
+        sync buttons return 409, and a crashed bulk-policy resume on
+        next boot is cancelled cleanly with an activity-log entry. */}
+            <PolicyScrapeKillSwitchSection
+              scrapeDisabled={scrapeDisabled}
+              scrapeDisabledAutoSave={scrapeDisabledAutoSave}
+              setScrapeDisabled={setScrapeDisabled}
+            />
+
+            {/* Policy Scrape Throttle */}
+            <PolicyScrapeThrottleSection
+              handleScrapeThrottleBlur={handleScrapeThrottleBlur}
+              saveScrapeThrottle={saveScrapeThrottle}
+              scrapeDisabled={scrapeDisabled}
+              scrapeThrottleAutoSave={scrapeThrottleAutoSave}
+              scrapeThrottleEnabled={scrapeThrottleEnabled}
+              scrapeThrottleMinutes={scrapeThrottleMinutes}
+              setScrapeThrottleEnabled={setScrapeThrottleEnabled}
+              setScrapeThrottleMinutes={setScrapeThrottleMinutes}
+            />
+          </>
+        )}
+        {viewMode === "import-history" && settingsImportHistoryOn && (
+          <ImportHistorySection ih={ih} />
+        )}
+
+        {showGroup("admin") && (
+          <>
+            {/* Import History — full section on the standalone page, otherwise
+        a compact link card in the main Settings view. Keeping the big
+        review-and-retry UI on its own page lets the Settings landing
+        stay scannable and gives the history enough room for the
+        expandable rows + inline change-match flow. */}
+            {showGroup("admin") && settingsImportHistoryOn && (
+              <ImportHistoryLinkCard />
+            )}
+
+            <DeploymentDiagnosticsSection
+              adminTokenConfigured={adminTokenConfigured}
+              adminTokenInput={adminTokenInput}
+              adminTokenUnlocked={adminTokenUnlocked}
+              copying={copyingDeploymentDiagnostics}
+              diagnostics={deploymentDiagnostics}
+              error={deploymentDiagnosticsError}
+              loading={deploymentDiagnosticsLoading}
+              locked={deploymentDiagnosticsLocked}
+              onClearAdminToken={clearSessionAdminToken}
+              onCopySupportBundle={copyDeploymentSupportBundle}
+              onReload={loadDeploymentDiagnostics}
+              onSaveAdminToken={saveSessionAdminToken}
+              setAdminTokenInput={setAdminTokenInput}
+            />
+
+            {/* Backup & Restore */}
+            {settingsAdminBackupOn && (
+              <BackupSection
+                backupSnapshotDirectory={backupSnapshotDirectory}
+                backupSnapshotSettings={backupSnapshotSettings}
+                backupSnapshots={backupSnapshots}
+                backupSnapshotsAutoSave={backupSnapshotsAutoSave}
+                creatingBackupSnapshot={creatingBackupSnapshot}
+                exportingBackup={exportingBackup}
+                handleCreateBackupSnapshot={handleCreateBackupSnapshot}
+                handleExportBackup={handleExportBackup}
+                handleRestoreFileChosen={handleRestoreFileChosen}
+                restoreError={restoreError}
+                restoreStage={restoreStage}
+                saveBackupSnapshots={saveBackupSnapshots}
+                setBackupSnapshotSettings={setBackupSnapshotSettings}
+                status={status}
               />
+            )}
 
-              {/* Backup & Restore */}
-              {settingsAdminBackupOn && (
-                <BackupSection
-                  backupSnapshotDirectory={backupSnapshotDirectory}
-                  backupSnapshotSettings={backupSnapshotSettings}
-                  backupSnapshots={backupSnapshots}
-                  backupSnapshotsAutoSave={backupSnapshotsAutoSave}
-                  creatingBackupSnapshot={creatingBackupSnapshot}
-                  exportingBackup={exportingBackup}
-                  handleCreateBackupSnapshot={handleCreateBackupSnapshot}
-                  handleExportBackup={handleExportBackup}
-                  handleRestoreFileChosen={handleRestoreFileChosen}
-                  restoreError={restoreError}
-                  restoreStage={restoreStage}
-                  saveBackupSnapshots={saveBackupSnapshots}
-                  setBackupSnapshotSettings={setBackupSnapshotSettings}
-                  status={status}
-                />
-              )}
+            {/*
+      Historical Import (Wayback Machine). Apple launched the web App Store
+      on 5 November 2025, which is when archive.org started indexing
+      product pages. For each app we pull the closest capture to every
+      quarter between then and today, reconstructing privacy-label history
+      without needing to have been running this tool back then.
+      Rows are tagged `source='wayback'` so the changelog timeline can
+      show them with a clock icon and purple accent; they never bump
+      `apps.changeCount` because they aren't new changes — they're
+      history the user has already lived through.
+    */}
+            {settingsPoliciesWaybackOn && (
+              <WaybackImportSection
+                controlWaybackImport={controlWaybackImport}
+                runBulkWaybackImport={runBulkWaybackImport}
+                saveWaybackShowImported={saveWaybackShowImported}
+                setWaybackRemoveOpen={setWaybackRemoveOpen}
+                waybackControlBusy={waybackControlBusy}
+                waybackInitiator={waybackInitiator}
+                waybackLastRun={waybackLastRun}
+                waybackPauseCause={waybackPauseCause}
+                waybackProgress={waybackProgress}
+                waybackRemoving={waybackRemoving}
+                waybackRunning={waybackRunning}
+                waybackRunStatus={waybackRunStatus}
+                waybackShowImported={waybackShowImported}
+                waybackSummary={waybackSummary}
+                waybackToggleAutoSave={waybackToggleAutoSave}
+              />
+            )}
+            {/* Data Export */}
+            {settingsAdminExportOn && (
+              <ExportDataSection auditPdfOn={settingsAdminExportAuditPdfOn} />
+            )}
 
-              {/*
-        Historical Import (Wayback Machine). Apple launched the web App Store
-        on 5 November 2025, which is when archive.org started indexing
-        product pages. For each app we pull the closest capture to every
-        quarter between then and today, reconstructing privacy-label history
-        without needing to have been running this tool back then.
-        Rows are tagged `source='wayback'` so the changelog timeline can
-        show them with a clock icon and purple accent; they never bump
-        `apps.changeCount` because they aren't new changes — they're
-        history the user has already lived through.
-      */}
-              {settingsPoliciesWaybackOn && (
-                <WaybackImportSection
-                  controlWaybackImport={controlWaybackImport}
-                  runBulkWaybackImport={runBulkWaybackImport}
-                  saveWaybackShowImported={saveWaybackShowImported}
-                  setWaybackRemoveOpen={setWaybackRemoveOpen}
-                  waybackControlBusy={waybackControlBusy}
-                  waybackInitiator={waybackInitiator}
-                  waybackLastRun={waybackLastRun}
-                  waybackPauseCause={waybackPauseCause}
-                  waybackProgress={waybackProgress}
-                  waybackRemoving={waybackRemoving}
-                  waybackRunning={waybackRunning}
-                  waybackRunStatus={waybackRunStatus}
-                  waybackShowImported={waybackShowImported}
-                  waybackSummary={waybackSummary}
-                  waybackToggleAutoSave={waybackToggleAutoSave}
-                />
-              )}
-              {/* Data Export */}
-              {settingsAdminExportOn && (
-                <ExportDataSection auditPdfOn={settingsAdminExportAuditPdfOn} />
-              )}
+            {/* Companion — pair the iPhone app with a read-only token
+        (lib/companion.ts). Between Export Data and Developer Options, as
+        in the sidebar. */}
+            {settingsAdminCompanionOn && (
+              <CompanionSection showToast={showToast} />
+            )}
 
-              {/* Companion — pair the iPhone app with a read-only token
-          (lib/companion.ts). Between Export Data and Developer Options, as
-          in the sidebar. */}
-              {settingsAdminCompanionOn && (
-                <CompanionSection showToast={showToast} />
-              )}
+            {/* Developer Options — AI call logging, the operational activity
+        log, per-phase AI timeouts, and the feature-flag panel. Each of
+        those owns its own sub-flag; this gate decides only whether the
+        section exists at all. `debugLogging` is passed down rather than
+        owned by the panel because it round-trips through the AI settings
+        blob saved above. */}
+            {devOptsVisible && (
+              <DeveloperSection
+                advancedAiOpen={advancedAiOpen}
+                aiProvider={aiProvider}
+                aiTimeoutChunkAutoSave={aiTimeoutChunkAutoSave}
+                aiTimeoutChunkMs={aiTimeoutChunkMs}
+                aiTimeoutDirectAutoSave={aiTimeoutDirectAutoSave}
+                aiTimeoutDirectMs={aiTimeoutDirectMs}
+                aiTimeoutMergeAutoSave={aiTimeoutMergeAutoSave}
+                aiTimeoutMergeMs={aiTimeoutMergeMs}
+                debugLogging={debugLogging}
+                saveAiSettings={saveAiSettings}
+                setAdvancedAiOpen={setAdvancedAiOpen}
+                setAiTimeoutChunkMs={setAiTimeoutChunkMs}
+                setAiTimeoutDirectMs={setAiTimeoutDirectMs}
+                setAiTimeoutMergeMs={setAiTimeoutMergeMs}
+                setDebugLogging={setDebugLogging}
+                showToast={showToast}
+              />
+            )}
 
-              {/* Developer Options — AI call logging, the operational activity
-          log, per-phase AI timeouts, and the feature-flag panel. Each of
-          those owns its own sub-flag; this gate decides only whether the
-          section exists at all. `debugLogging` is passed down rather than
-          owned by the panel because it round-trips through the AI settings
-          blob saved above. */}
-              {devOptsVisible && (
-                <DeveloperSection
-                  advancedAiOpen={advancedAiOpen}
-                  aiProvider={aiProvider}
-                  aiTimeoutChunkAutoSave={aiTimeoutChunkAutoSave}
-                  aiTimeoutChunkMs={aiTimeoutChunkMs}
-                  aiTimeoutDirectAutoSave={aiTimeoutDirectAutoSave}
-                  aiTimeoutDirectMs={aiTimeoutDirectMs}
-                  aiTimeoutMergeAutoSave={aiTimeoutMergeAutoSave}
-                  aiTimeoutMergeMs={aiTimeoutMergeMs}
-                  debugLogging={debugLogging}
-                  saveAiSettings={saveAiSettings}
-                  setAdvancedAiOpen={setAdvancedAiOpen}
-                  setAiTimeoutChunkMs={setAiTimeoutChunkMs}
-                  setAiTimeoutDirectMs={setAiTimeoutDirectMs}
-                  setAiTimeoutMergeMs={setAiTimeoutMergeMs}
-                  setDebugLogging={setDebugLogging}
-                  showToast={showToast}
-                />
-              )}
-
-              {/* Reset App — destructive danger zone, deliberately the last
-          section on the page (and in the sidebar) so it never sits between
-          routine admin actions like Export Data. Keep this position in sync
-          with the link order in SettingsSidebar.tsx — the scroll-spy walks
-          sections in sidebar order and assumes it matches document order. */}
-              {(settingsAdminResetOn || settingsAdminStartOverOn) && (
-                <ResetSection
-                  openResetModal={() => setResetOpen(true)}
-                  status={status}
-                />
-              )}
-            </>
-          )}
-        </div>
+            {/* Reset App — destructive danger zone, deliberately the last
+        section on the page (and in the sidebar) so it never sits between
+        routine admin actions like Export Data. Keep this position in sync
+        with the link order in SettingsSidebar.tsx — the scroll-spy walks
+        sections in sidebar order and assumes it matches document order. */}
+            {(settingsAdminResetOn || settingsAdminStartOverOn) && (
+              <ResetSection
+                openResetModal={() => setResetOpen(true)}
+                status={status}
+              />
+            )}
+          </>
+        )}
       </div>
 
       <Toast>{toast}</Toast>
@@ -2234,6 +2187,6 @@ export default function SettingsView({
         resetting={resetting}
         setConfirmText={setResetConfirmText}
       />
-    </div>
+    </>
   );
 }

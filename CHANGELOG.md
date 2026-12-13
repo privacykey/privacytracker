@@ -124,6 +124,10 @@ Going forward, changes are recorded here as they land.
 
 ### Fixed
 
+- The Settings sidebar keeps its place and your search when you switch
+  groups. Selecting a section no longer sends you back to the top first
+  or pulls you back after you start scrolling.
+
 - Backup restore refuses active App Store, Wayback, policy and import work,
   including work started while the backup is uploading. Both backends keep
   the current database intact until those writers finish.
