@@ -186,6 +186,7 @@ fn main() {
             commands::get_diagnostics_report,
             commands::authenticate_touch_id,
             commands::set_dock_badge,
+            commands::set_native_notifications,
             commands::set_tray_visible,
             commands::reveal_main_window,
             update_guard::install_verified_update,
@@ -331,11 +332,19 @@ fn main() {
                 desktop_settings.tray_visible,
             )?;
 
-            // 7. Start the notifications watcher (dock badge + native toasts).
+            // 7. Start the notifications watcher (dock badge + native toasts),
+            //    sharing the native_notifications toggle via managed Tauri state
+            //    so Settings can flip it live without requiring a restart.
+            let native_on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+                desktop_settings.native_notifications,
+            ));
+            app.manage(notifications::NativeNotificationsState(std::sync::Arc::clone(
+                &native_on,
+            )));
             notifications::spawn_watcher(
                 app.handle().clone(),
                 boot.base_url.clone(),
-                desktop_settings.native_notifications,
+                native_on,
             );
 
             // 8. Register the persisted global shortcut (defaults to ⌘⇧P).

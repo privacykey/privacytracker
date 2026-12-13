@@ -1051,6 +1051,23 @@ async function adminCases(route, method, extra = {}) {
     setup: seeded,
     json: { action: "mark_read" },
   });
+  await run("notifications mark read leaves deferred rows unread", {
+    route,
+    method,
+    setup: [
+      ...seeded,
+      stmt(
+        "INSERT INTO notifications (id, app_id, app_name, change_summary, created_at, read, not_before) VALUES (?, ?, ?, ?, ?, 0, ?)",
+        "n-deferred",
+        A1,
+        "One",
+        "[]",
+        1_700_000_000_000,
+        now + 3_600_000
+      ),
+    ],
+    json: { action: "mark_read" },
+  });
   await run("notifications mark unread by ids", {
     route,
     method,

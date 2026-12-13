@@ -35,6 +35,7 @@ import {
   registerGlobalShortcut,
   setAutostart,
   setDockVisibility,
+  setNativeNotifications,
   setTrayVisible,
   toggleDevtools,
 } from "@/lib/desktop";
@@ -214,8 +215,7 @@ export default function DesktopAppSection() {
 
   const onToggleNativeNotifications = async (next: boolean) => {
     await persist({ native_notifications: next }, "native_notifications");
-    // The Rust-side watcher reads this on boot; runtime flipping requires
-    // a restart for v1. Flash a hint so users know.
+    await setNativeNotifications(next);
     flashStatus(
       next
         ? tDesk("status_native_notifs_on")

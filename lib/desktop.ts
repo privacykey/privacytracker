@@ -188,6 +188,23 @@ export async function setDockBadge(count: number): Promise<boolean> {
   }
 }
 
+/** Toggle native OS notification toasts live without restarting the desktop app. */
+export async function setNativeNotifications(
+  enabled: boolean
+): Promise<boolean> {
+  const invoke = getInvoke();
+  if (!invoke) {
+    return false;
+  }
+  try {
+    await invoke("set_native_notifications", { enabled });
+    return true;
+  } catch (err) {
+    console.warn("set_native_notifications failed:", err);
+    return false;
+  }
+}
+
 /** Show or hide the menu-bar tray icon live. The tray is always
  *  installed at boot; this just calls TrayIcon::set_visible on the
  *  existing instance so the flip is instant. No-op on the web build

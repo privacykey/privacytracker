@@ -54,6 +54,7 @@ fn main() {
                 "get_diagnostics_report",
                 "authenticate_touch_id",
                 "set_dock_badge",
+                "set_native_notifications",
                 "set_tray_visible",
                 "reveal_main_window",
                 "install_verified_update",

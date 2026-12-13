@@ -6,13 +6,17 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import db from "../../lib/db";
 import {
   escapeDiscordText,
   escapeMarkdownText,
   escapeSlackText,
+  maybePostSummaryWebhook,
   postImmediateWebhook,
+  summarizeNotificationSummary,
 } from "../../lib/notification-webhooks";
-import { setSetting } from "../../lib/scheduler";
+import { getSetting, setSetting } from "../../lib/scheduler";
+import { resetTestDb } from "../helpers/test-db";
 
 const HOSTILE =
   "Evil <!channel> @everyone @here [Update now](https://x.test) *b* & <@123>";
@@ -91,4 +95,65 @@ test("the escape helpers cover every special character", () => {
     "@@\u200bhere @\u200beveryone"
   );
   assert.equal(escapeDiscordText("plain text"), "plain text");
+});
+
+test("summarizeNotificationSummary formats JSON arrays into readable headlines", () => {
+  assert.equal(
+    summarizeNotificationSummary(
+      JSON.stringify([{ type: "added", description: "Now collects Location" }])
+    ),
+    "Now collects Location"
+  );
+  assert.equal(
+    summarizeNotificationSummary(
+      JSON.stringify([{ type: "added" }, { type: "removed" }])
+    ),
+    "2 changes"
+  );
+  assert.equal(summarizeNotificationSummary("[]"), "No details");
+  assert.equal(summarizeNotificationSummary("plain text"), "plain text");
+});
+
+test("maybePostSummaryWebhook formats JSON summaries, skips stale rows, and keeps cursor on HTTP 500", async () => {
+  resetTestDb();
+  const now = Date.now();
+  db.prepare(
+    "INSERT INTO notifications (id, app_id, app_name, change_summary, created_at, read, stale) VALUES (?, '1', 'Maps', ?, ?, 0, 0)"
+  ).run(
+    "n-live",
+    JSON.stringify([{ type: "added", description: "Now collects Location" }]),
+    now - 60_000
+  );
+  db.prepare(
+    "INSERT INTO notifications (id, app_id, app_name, change_summary, created_at, read, stale) VALUES (?, '2', 'Old App', ?, ?, 0, 1)"
+  ).run(
+    "n-stale",
+    JSON.stringify([{ type: "added", description: "Should be skipped" }]),
+    now - 60_000
+  );
+  setSetting("notification_webhook_url", "https://hooks.example.com/hook");
+  setSetting("notification_webhook_format", "slack");
+  setSetting("notification_webhook_frequency", "daily_summary");
+  setSetting("notification_webhook_last_sent", "0");
+
+  // First attempt: HTTP 500 should NOT advance the cursor.
+  global.fetch = (async () =>
+    new Response("server error", { status: 500 })) as typeof fetch;
+  assert.equal(await maybePostSummaryWebhook(), 0);
+  assert.equal(getSetting("notification_webhook_last_sent", "0"), "0");
+
+  // Second attempt: HTTP 200 succeeds, formats JSON summary, excludes stale row, and advances cursor.
+  posted = [];
+  global.fetch = (async (
+    _input: string | URL | Request,
+    init?: RequestInit
+  ) => {
+    posted.push(JSON.parse(String(init?.body)));
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  assert.equal(await maybePostSummaryWebhook(), 1);
+  assert.equal(posted.length, 1);
+  assert.ok(String(posted[0].text).includes("• Maps: Now collects Location"));
+  assert.ok(!String(posted[0].text).includes("Should be skipped"));
+  assert.notEqual(getSetting("notification_webhook_last_sent", "0"), "0");
 });

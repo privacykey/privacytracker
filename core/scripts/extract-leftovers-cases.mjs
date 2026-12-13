@@ -689,9 +689,31 @@ try {
     setup: [...webhook(HOOK, "slack", "daily_summary"), ...rowsWithin(2)],
     replies: [{ error: "connect ECONNRESET" }],
   });
-  await summary("summary tick moves the cursor even when the post is refused", {
+  await summary("summary tick keeps the cursor when the post is refused", {
     setup: [...webhook(HOOK, "slack", "daily_summary"), ...rowsWithin(2)],
     replies: [reply(500, "no")],
+  });
+  await summary("summary tick formats JSON summaries and skips stale rows", {
+    setup: [
+      ...webhook(HOOK, "slack", "daily_summary"),
+      notification(
+        "json-1",
+        "Maps",
+        JSON.stringify([
+          { type: "added", description: "Now collects Location" },
+        ]),
+        now - HOUR
+      ),
+      stmt(
+        "INSERT INTO notifications (id, app_id, app_name, change_summary, created_at, read, stale) VALUES (?, ?, ?, ?, ?, 0, 1)",
+        "stale-1",
+        "stale-app",
+        "Stale App",
+        JSON.stringify([{ type: "added", description: "Ignored stale row" }]),
+        now - HOUR
+      ),
+    ],
+    replies: [reply(200, "ok")],
   });
   await summary("summary tick sends the fifty newest of more", {
     setup: [...webhook(HOOK, "slack", "daily_summary"), ...rowsWithin(55)],
