@@ -31,7 +31,11 @@ import {
   supersedeDevMenuServerRead,
 } from "../../lib/dev-menu-opt-in";
 import { getFlagUsage } from "../../lib/feature-flag-usage";
-import { useResolvedFlag } from "../../lib/use-flag-bundle";
+import {
+  clearFlagBundleCache,
+  loadFlagRows,
+  useResolvedFlag,
+} from "../../lib/use-flag-bundle";
 import { useModalFocus } from "../../lib/use-modal-focus";
 import { useRovingRadioGroup } from "../../lib/use-roving-radiogroup";
 import { DEV_MENU_STORAGE_KEY } from "./DevMenu";
@@ -44,10 +48,6 @@ interface FlagRow {
   surface: string;
   /** True when at least one component / route reads this flag today. */
   wired: boolean;
-}
-
-interface ApiList {
-  flags: FlagRow[];
 }
 
 const VALUE_OPTIONS: FlagValue[] = ["on", "off", "collapsed"];
@@ -63,6 +63,7 @@ const SURFACE_LABELS: Record<string, string> = {
   detail: "App detail",
   devopts: "Developer options",
   global: "Global",
+  guardian: "Guardian",
   help: "Help",
   legal: "Legal",
   nav: "Navigation",
@@ -416,16 +417,12 @@ export default function DevOptionsFeatureFlagPanel() {
   }
 
   // Initial load + reload helper.
-  async function load() {
+  async function load(force = false) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/feature-flags");
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as ApiList;
-      setRows(data.flags ?? []);
+      const flagRows = await loadFlagRows({ force });
+      setRows(flagRows);
     } catch (e) {
       console.error("[DevOpts] load failed:", e);
       setError(e instanceof Error ? e.message : tDev("load_error_fallback"));
@@ -518,7 +515,8 @@ export default function DevOptionsFeatureFlagPanel() {
    * surfaces gated on the changed flag update without a full reload.
    */
   async function refreshAfterChange() {
-    await load();
+    clearFlagBundleCache();
+    await load(true);
     router.refresh();
   }
 

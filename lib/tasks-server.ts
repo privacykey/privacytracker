@@ -10,7 +10,11 @@
 
 import db from "./db";
 import { getActiveFocus, getActiveFocusWorkflow } from "./feature-flag-storage";
-import { resolveFlagFromDb } from "./feature-flags-server";
+import { resolveFlag } from "./feature-flags";
+import {
+  getResolverContextFromDb,
+  resolveFlagFromDb,
+} from "./feature-flags-server";
 import { getPrivacyProfile } from "./privacy-profile-server";
 import { getSetting, setSetting } from "./scheduler";
 import {
@@ -182,13 +186,14 @@ export function buildTaskCompletionContext(
     }
   })();
 
+  const flagCtx = getResolverContextFromDb();
   return {
     focus,
     workflow,
-    compareEnabled: resolveFlagFromDb("flag.page.compare") === "on",
-    privacyMapEnabled: resolveFlagFromDb("flag.page.privacy_map") === "on",
+    compareEnabled: resolveFlag("flag.page.compare", flagCtx) === "on",
+    privacyMapEnabled: resolveFlag("flag.page.privacy_map", flagCtx) === "on",
     reviewEnabled:
-      resolveFlagFromDb("flag.appgrid.review_queue.enabled") === "on",
+      resolveFlag("flag.appgrid.review_queue.enabled", flagCtx) === "on",
     hasPrivacyProfile: hasProfile,
     anyAppDetailVisitedAt: numericSetting("task_visit.app_detail_at"),
     auditBundleLastExportedAt: numericSetting("audit_bundle_last_exported_at"),

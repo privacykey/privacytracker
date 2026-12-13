@@ -2375,39 +2375,75 @@ fn overrides_post(cx: &mut Cx, body: BodyOutcome) -> Response {
         return internal_error();
     }
     if let Some(Value::Array(rows)) = prop(&body, "flags") {
-        let mut applied = 0;
         let mut skipped = 0;
         let mut skipped_keys: Vec<String> = vec![];
-        let outcome = (|| -> Result<(), String> {
-            cx.w.run(CLEAR_ALL_OVERRIDES, vec![]).map(drop)?;
-            for row in rows {
-                let Value::Object(row) = row else {
+        let mut valid: Vec<(&str, &str)> = Vec::new();
+        for row in rows {
+            let Value::Object(row) = row else {
+                skipped += 1;
+                continue;
+            };
+            let key = row.get("key").and_then(Value::as_str);
+            match key {
+                Some(k) if known_flag(k) => {}
+                _ => {
                     skipped += 1;
-                    continue;
-                };
-                let key = row.get("key").and_then(Value::as_str);
-                match key {
-                    Some(k) if known_flag(k) => {}
-                    _ => {
-                        skipped += 1;
-                        if let Some(k) = key {
-                            skipped_keys.push(k.to_string());
-                        }
-                        continue;
+                    if let Some(k) = key {
+                        skipped_keys.push(k.to_string());
                     }
+                    continue;
                 }
-                let key = key.unwrap_or_default();
-                let Some(value) = row.get("override").filter(|v| !v.is_null()) else {
-                    continue;
-                };
-                let Some(value) = value.as_str().filter(|v| FLAG_VALUES.contains(v)) else {
-                    skipped += 1;
-                    continue;
-                };
-                set_override(cx, key, value)?;
-                applied += 1;
             }
-            Ok(())
+            let key = key.unwrap_or_default();
+            let Some(value) = row.get("override").filter(|v| !v.is_null()) else {
+                continue;
+            };
+            let Some(value) = value.as_str().filter(|v| FLAG_VALUES.contains(v)) else {
+                skipped += 1;
+                continue;
+            };
+            valid.push((key, value));
+        }
+        let outcome = (|| -> Result<(), String> {
+            let previous_focus = if valid.is_empty() {
+                String::new()
+            } else {
+                active_focus_json(cx)
+            };
+            let tx = cx
+                .w
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| e.to_string())?;
+            cx.w.mark("BEGIN");
+            let body = (|| -> Result<(), String> {
+                cx.w.run(CLEAR_ALL_OVERRIDES, vec![]).map(drop)?;
+                for (key, value) in &valid {
+                    cx.w.run(
+                        SET_OVERRIDE,
+                        vec![
+                            json!(key),
+                            json!(value),
+                            json!(cx.now),
+                            json!(previous_focus),
+                        ],
+                    )
+                    .map(drop)?;
+                }
+                Ok(())
+            })();
+            match body {
+                Ok(()) => {
+                    cx.w.mark("COMMIT");
+                    tx.commit().map_err(|e| e.to_string())?;
+                    Ok(())
+                }
+                Err(e) => {
+                    cx.w.mark("ROLLBACK");
+                    drop(tx);
+                    Err(e)
+                }
+            }
         })();
         if outcome.is_err() {
             return json_error(
@@ -2418,7 +2454,7 @@ fn overrides_post(cx: &mut Cx, body: BodyOutcome) -> Response {
         skipped_keys.truncate(20);
         return json_ok(&json!({
             "ok": true,
-            "applied": applied,
+            "applied": valid.len(),
             "skipped": skipped,
             "skippedKeys": skipped_keys,
         }));

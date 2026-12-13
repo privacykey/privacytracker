@@ -27,49 +27,6 @@ import {
 } from "./feature-flag-rules";
 
 // ============================================================================
-// Registry
-// ============================================================================
-// Per-flag descriptions live here alongside hard defaults and dependency
-// metadata. The Dev Options panel iterates this object to render its
-// accordions.
-
-export interface FlagRegistration {
-  /** Flag exists but isn't governed by audience/goal rules. */
-  deferred?: boolean;
-  dependsOn?: FlagKey;
-  description: string;
-  hardDefault: FlagValue;
-}
-
-export const FLAG_REGISTRY: Record<FlagKey, FlagRegistration> =
-  Object.fromEntries(
-    (Object.keys(HARD_DEFAULTS) as FlagKey[]).map((key) => [
-      key,
-      {
-        description: "",
-        hardDefault: HARD_DEFAULTS[key],
-        dependsOn: FLAG_DEPENDENCIES[key],
-      },
-    ])
-  ) as Record<FlagKey, FlagRegistration>;
-
-// Sample descriptions — concrete examples of the registry entry shape.
-export const SAMPLE_DESCRIPTIONS: Partial<Record<FlagKey, string>> = {
-  "flag.detail.policy.ai_summary":
-    "AI-generated summary of the privacy policy. Off by default; turned on by goal.monitor or goal.cleanup.",
-  "flag.detail.policy.safety_summary":
-    'Guardian-only "is this safe for them?" summary above the lens grid. Requires a guardian-tuned AI prompt variant.',
-  "flag.detail.annotations_sidebar":
-    "Right-rail annotations sidebar on App Detail. Markdown-supported notes per app, travels with audit-bundle exports.",
-  "flag.devopts.feature_flag_system.enabled":
-    "Master kill-switch. When OFF, all flags resolve to their hard defaults regardless of overrides or rules.",
-  "flag.notifications.quiet_hours":
-    "Time-windowed notification suppression. Time window stored in app_settings.notification_quiet_hours_start / _end.",
-  "flag.devopts.feature_flag_presets":
-    "Save the current set of overrides as a named preset for quick switching. Disabled for guardian/loved_one/minimal.",
-};
-
-// ============================================================================
 // Resolver context
 // ============================================================================
 // `FocusState` lives in `feature-flag-rules.ts`; reads come via
@@ -126,7 +83,7 @@ export function resolveFlag(key: FlagKey, ctx?: ResolverContext): FlagValue {
     activeCache = { context, values: new Map() };
   }
 
-  const value = computeFlag(key, context);
+  const value = computeFlag(key, context, undefined, activeCache.values);
   activeCache.values.set(key, value);
   return value;
 }
@@ -143,16 +100,39 @@ export function resolveFocusBaseline(
   key: FlagKey,
   ctx: ResolverContext
 ): FlagValue {
-  // Fast path + avoids needless cache churn when this key has no override.
+  if (ctx.killSwitchOff) {
+    return HARD_DEFAULTS[key];
+  }
+  // Fast path when this key has no override: identical to resolveFlag.
   if (!ctx.overrides.has(key)) {
     return resolveFlag(key, ctx);
   }
-  const stripped = new Map(ctx.overrides);
-  stripped.delete(key);
-  return resolveFlag(key, { ...ctx, overrides: stripped });
+  // Reuse activeCache.values for dependency parent lookups without cloning
+  // ctx.overrides or evicting the active cache.
+  const memo =
+    activeCache &&
+    activeCache.context.focus === ctx.focus &&
+    activeCache.context.overrides === ctx.overrides &&
+    activeCache.context.killSwitchOff === ctx.killSwitchOff &&
+    activeCache.context.runtimeEnvironment === ctx.runtimeEnvironment
+      ? activeCache.values
+      : undefined;
+  return computeFlag(key, ctx, key, memo);
 }
 
-function computeFlag(key: FlagKey, ctx: ResolverContext): FlagValue {
+function computeFlag(
+  key: FlagKey,
+  ctx: ResolverContext,
+  ignoreOverrideFor?: FlagKey,
+  memo?: Map<FlagKey, FlagValue>
+): FlagValue {
+  if (ignoreOverrideFor !== key && memo) {
+    const cached = memo.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+  }
+
   // 1. Hard default.
   let value: FlagValue = HARD_DEFAULTS[key];
 
@@ -203,16 +183,21 @@ function computeFlag(key: FlagKey, ctx: ResolverContext): FlagValue {
   //    power-user escape hatch).
   const parent = FLAG_DEPENDENCIES[key];
   if (parent) {
-    const parentValue = computeFlag(parent, ctx); // recurse — DAG is enforced at registry time
+    const parentValue = computeFlag(parent, ctx, ignoreOverrideFor, memo); // recurse — DAG is enforced at registry time
     if (parentHidesDependents(parent, parentValue)) {
       value = "off";
     }
   }
 
   // 7. User override — absolute final word, overrides every layer including dependency.
-  const override = ctx.overrides.get(key);
-  if (override !== undefined) {
-    value = override;
+  if (ignoreOverrideFor !== key) {
+    const override = ctx.overrides.get(key);
+    if (override !== undefined) {
+      value = override;
+    }
+    if (memo) {
+      memo.set(key, value);
+    }
   }
 
   return value;
@@ -270,44 +255,6 @@ function requireContext(): ResolverContext {
  */
 export function setResolverContext(ctx: ResolverContext) {
   activeCache = { context: ctx, values: new Map() };
-  notifySubscribers();
-}
-
-// ============================================================================
-// Subscriber model — for useSyncExternalStore
-// ============================================================================
-
-const subscribers = new Set<() => void>();
-
-function subscribe(callback: () => void): () => void {
-  subscribers.add(callback);
-  return () => subscribers.delete(callback);
-}
-
-function notifySubscribers() {
-  for (const cb of subscribers) {
-    cb();
-  }
-}
-
-// ============================================================================
-// Cache accessors
-// ============================================================================
-// These have NO consumers today. They existed for a pair of client hooks
-// (`useFlag` / `useFocus`) that resolved against `activeCache` — which
-// nothing in the browser ever populates, so those hooks silently
-// returned HARD_DEFAULTS for every flag and were deleted. Do not wire a
-// new client hook onto them: client code reads resolved values from
-// `GET /api/feature-flags` via `lib/use-flag-bundle.ts`.
-
-/** Subscribe to context changes. Returns an unsubscribe fn. */
-export function subscribeToContext(callback: () => void): () => void {
-  return subscribe(callback);
-}
-
-/** Read the currently-cached context, or null when nothing's been set. */
-export function getCachedContext(): ResolverContext | null {
-  return activeCache?.context ?? null;
 }
 
 // ============================================================================
@@ -359,60 +306,6 @@ export function resetAllOverrides() {
     return;
   }
   setResolverContext({ ...activeCache.context, overrides: new Map() });
-}
-
-/** Clear overrides for a single surface (e.g. all `flag.dashboard.*` keys). */
-export function resetSurfaceOverrides(surfacePrefix: string) {
-  if (!activeCache) {
-    return;
-  }
-  const newOverrides = new Map(activeCache.context.overrides);
-  for (const key of newOverrides.keys()) {
-    if (key.startsWith(`flag.${surfacePrefix}.`)) {
-      newOverrides.delete(key);
-    }
-  }
-  setResolverContext({ ...activeCache.context, overrides: newOverrides });
-}
-
-/**
- * Run a callback with the given flag overrides applied, then restore the
- * previous context.
- *
- *   withFlags({ 'flag.page.compare': 'off' }, () => {
- *     render(<App />);
- *     expect(screen.queryByText('Compare')).toBeNull();
- *   });
- */
-export function withFlags<T>(
-  overrides: Partial<Record<FlagKey, FlagValue>>,
-  callback: () => T
-): T {
-  const previous = activeCache;
-  const newOverrides = new Map(activeCache?.context.overrides ?? new Map());
-  for (const [key, value] of Object.entries(overrides) as [
-    FlagKey,
-    FlagValue,
-  ][]) {
-    newOverrides.set(key, value);
-  }
-  // Synthesise a context for tests with no DB.
-  const synthesisedContext: ResolverContext = activeCache?.context ?? {
-    focus: {
-      audience: "self",
-      goals: new Set(["monitor"]),
-      aiConfigured: false,
-    },
-    overrides: newOverrides,
-    killSwitchOff: false,
-  };
-  setResolverContext({ ...synthesisedContext, overrides: newOverrides });
-  try {
-    return callback();
-  } finally {
-    activeCache = previous;
-    notifySubscribers();
-  }
 }
 
 // ============================================================================

@@ -66,6 +66,35 @@ export function setOverride(key: FlagKey, value: FlagValue): void {
   ).run(key, value, now, previousFocus);
 }
 
+/**
+ * Wipe all non-quarantined overrides and replay `entries` in a single atomic
+ * transaction, computing `previousFocus` once instead of per row.
+ */
+export function replaceAllOverridesBulk(
+  entries: ReadonlyArray<readonly [FlagKey, FlagValue]>
+): void {
+  const now = Date.now();
+  const previousFocus =
+    entries.length > 0 ? JSON.stringify(getActiveFocus()) : "";
+  const upsert = db.prepare(
+    `INSERT INTO feature_flag_overrides (flag_key, override_value, set_at, set_by, previous_focus, quarantined)
+     VALUES (?, ?, ?, 'user', ?, 0)
+     ON CONFLICT(flag_key) DO UPDATE SET
+       override_value = excluded.override_value,
+       set_at = excluded.set_at,
+       set_by = excluded.set_by,
+       previous_focus = excluded.previous_focus,
+       quarantined = 0`
+  );
+  const txn = db.transaction(() => {
+    clearAllOverrides();
+    for (const [key, value] of entries) {
+      upsert.run(key, value, now, previousFocus);
+    }
+  });
+  txn();
+}
+
 /** DELETE a single override row. */
 export function clearOverride(key: FlagKey): void {
   db.prepare("DELETE FROM feature_flag_overrides WHERE flag_key = ?").run(key);
@@ -92,15 +121,30 @@ export function clearSurfaceOverrides(surfacePrefix: string): void {
 /** Read the active focus from `app_settings`. Defaults to `audience = 'self'`
  *  with no goals when nothing is stored. */
 export function getActiveFocus(): FocusState {
-  const audience = (getSetting("flag.focus.audience", "") ||
-    "self") as Audience;
+  const rows = db
+    .prepare(
+      `SELECT key, value FROM app_settings WHERE key IN (
+        'flag.focus.audience',
+        'flag.focus.goal.monitor',
+        'flag.focus.goal.cleanup',
+        'flag.focus.goal.minimal',
+        'flag.focus.goal.accessibility',
+        'ai_provider'
+      )`
+    )
+    .all() as Array<{ key: string; value: string }>;
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    map.set(row.key, row.value);
+  }
+  const audience = (map.get("flag.focus.audience") || "self") as Audience;
   const goals = activeGoalsFrom({
-    monitor: getSetting("flag.focus.goal.monitor") === "true",
-    cleanup: getSetting("flag.focus.goal.cleanup") === "true",
-    minimal: getSetting("flag.focus.goal.minimal") === "true",
-    accessibility: getSetting("flag.focus.goal.accessibility") === "true",
+    monitor: map.get("flag.focus.goal.monitor") === "true",
+    cleanup: map.get("flag.focus.goal.cleanup") === "true",
+    minimal: map.get("flag.focus.goal.minimal") === "true",
+    accessibility: map.get("flag.focus.goal.accessibility") === "true",
   });
-  const aiProvider = getSetting("ai_provider", "");
+  const aiProvider = map.get("ai_provider") ?? "";
   const aiConfigured = aiProvider !== "" && aiProvider !== "disabled";
   return { audience, goals, aiConfigured };
 }
@@ -276,55 +320,4 @@ export function getWelcomedAt(): number | null {
 
 export function setWelcomedAt(timestamp: number = Date.now()): void {
   setSetting("welcomed_at", String(timestamp));
-}
-
-// ============================================================================
-// Preview state — sessionStorage-backed (not DB-backed). Browser-only.
-// Co-located here so all flag-related state shares one import path.
-// ============================================================================
-
-const PREVIEW_KEY = "feature_flag_preview_state";
-
-export interface PreviewState {
-  accessibility: boolean;
-  audience: Audience;
-  declutter: boolean;
-  minimal: boolean;
-  /** Override staging during preview — uncommitted */
-  stagedOverrides: Record<FlagKey, FlagValue>;
-  /** When the preview started (for the persistent banner copy) */
-  startedAt: number;
-  /** Tour pause state — populated when tour is mid-run during preview */
-  tourPaused?: { stepIndex: number; tourId: string };
-  understand: boolean;
-}
-
-export function getPreviewState(): PreviewState | null {
-  if (typeof window === "undefined") {
-    return null; // server-safe no-op
-  }
-  const raw = window.sessionStorage.getItem(PREVIEW_KEY);
-  if (!raw) {
-    return null;
-  }
-  try {
-    return JSON.parse(raw) as PreviewState;
-  } catch {
-    window.sessionStorage.removeItem(PREVIEW_KEY); // corrupt — reset
-    return null;
-  }
-}
-
-export function setPreviewState(state: PreviewState): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.sessionStorage.setItem(PREVIEW_KEY, JSON.stringify(state));
-}
-
-export function clearPreviewState(): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.sessionStorage.removeItem(PREVIEW_KEY);
 }

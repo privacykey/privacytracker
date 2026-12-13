@@ -5,10 +5,7 @@ import { requestBodyErrorResponse } from "@/lib/request-body";
 import type { FlagKey, FlagValue } from "../../../lib/feature-flag-rules";
 import { clearOverride, setOverride } from "../../../lib/feature-flag-storage";
 import { resolveFlag, resolveFocusBaseline } from "../../../lib/feature-flags";
-import {
-  getResolverContextFromDb,
-  resolveFlagFromDb,
-} from "../../../lib/feature-flags-server";
+import { getResolverContextFromDb } from "../../../lib/feature-flags-server";
 import {
   DEFAULT_NOTIFICATION_PREFS,
   type NotificationPrefs,
@@ -142,11 +139,12 @@ function readResolvedPrefs():
     new_privacy_types: false,
   };
   try {
+    const flagCtx = getResolverContextFromDb();
     for (const [type, flag] of Object.entries(TYPE_TO_FLAG) as [
       FlagNotificationTypeKey,
       FlagKey,
     ][]) {
-      flags[type] = resolveFlagFromDb(flag) === "on";
+      flags[type] = resolveFlag(flag, flagCtx) === "on";
     }
   } catch {
     return readStored();

@@ -36,6 +36,7 @@ import { WIRED_FLAGS } from "../../lib/feature-flag-wired";
 
 /** Files that define the registry rather than consume it. */
 const REGISTRY_FILES = new Set([
+  "lib/feature-flag-defaults.ts",
   "lib/feature-flag-rules.ts",
   "lib/feature-flag-wired.ts",
   "lib/feature-flag-usage.ts",
