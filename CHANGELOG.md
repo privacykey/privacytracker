@@ -289,9 +289,10 @@ below.
   the app, so reading app names from screenshots downloads nothing from
   anywhere else and the images never leave your device.
 - **iPhone companion pairing.** Settings → Companion pairs the
-  privacytracker iPhone app with read-only access to your app list, labels
-  and history. On the desktop app, phone connections over Wi-Fi stay off
-  until you turn them on.
+  privacytracker iPhone app with read-only access to your app list, labels,
+  policy summaries and history, along with some of your setup (such as
+  verdicts and profiles). On the desktop app, phone connections over Wi-Fi
+  stay off until you turn them on.
 - **Settings in four pages and a simpler first run.** Choosing the Monitor
   goal turns on daily sync, and "Delete all data" now removes everything,
   including devices and saved backups, once you type a confirmation.
@@ -476,10 +477,14 @@ Every change since v0.1.2 is listed in
 - Settings → Companion pairs the privacytracker iPhone app with your
   instance. Choose "Make a pairing code" and scan the QR code with the app.
   A pairing is a read-only token that can read your app list, each app's
-  labels and history, and the change feed, and nothing else: no settings,
-  backups, exports or devices, and no changes. A code that isn't scanned
-  within 15 minutes stops working, every paired phone is listed with when
-  it was last used, and removing one ends its access at once. "Delete
+  labels, policy summaries and history, and the change feed. Some of your
+  setup comes with them, including your verdicts, your privacy and
+  accessibility profiles, who privacytracker is set up for, and which
+  devices each app is on. It cannot change anything, and it cannot open
+  Settings, backups, exports or the device list. A code that isn't scanned
+  within 15 minutes stops working; once scanned, it keeps working, copies
+  included, until you remove that phone. Every paired phone is listed with
+  when it was last used, and removing one ends its access at once. "Delete
   everything" ends every pairing, and backups leave pairings out.
   The name phones show for the instance is set where the code is made. It
   starts as this Mac's name in the desktop app, or "privacytracker server"
