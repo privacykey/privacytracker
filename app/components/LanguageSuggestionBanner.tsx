@@ -23,6 +23,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useLocaleSwitcher } from "./LocaleProvider";
 
 interface Props {
   /** Called after a successful dismiss or switch — parent clears state. */
@@ -33,6 +34,7 @@ interface Props {
 
 export default function LanguageSuggestionBanner({ target, onDismiss }: Props) {
   const t = useTranslations("language_suggestion");
+  const { setLocale } = useLocaleSwitcher();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,9 +54,8 @@ export default function LanguageSuggestionBanner({ target, onDismiss }: Props) {
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
-      // Hard reload so server-rendered surfaces flush to the new
-      // bundle on first paint. Same pattern LocaleSwitcher uses.
-      window.location.reload();
+      await setLocale(target);
+      onDismiss();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t("switch_failed"));
       setBusy(false);

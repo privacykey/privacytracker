@@ -1,29 +1,56 @@
 "use client";
 
 import { NextIntlClientProvider } from "next-intl";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   DEFAULT_LOCALE,
   isSupportedLocale,
   LOCALE_COOKIE,
   type SupportedLocale,
 } from "@/lib/locale";
+import { preloadFlagBundle } from "@/lib/use-flag-bundle";
+import "./loading-shell.css";
 
 /**
  * Client-side locale resolution (Rust-core Phase 0, layout batch).
  *
- * Reads the `NEXT_LOCALE` cookie (set by POST /api/locale) in the
- * browser, dynamically imports that locale's bundle, and mounts
- * next-intl's client provider around the app. The server prerenders
- * with nothing inside (every page is a client shell already), so the
- * first paint waits on one cached JSON import instead of showing
- * English and then flipping — no hydration mismatch, no flash.
- *
- * `<html lang>` is set here too: the static document says "en" and this
- * corrects it as soon as the locale is known.
+ * Reads the `NEXT_LOCALE` cookie in the browser, kicks off the locale chunk
+ * import AND `/api/feature-flags` preload in parallel, and renders a neutral
+ * text-free skeleton until the locale bundle lands. Also exposes an in-place
+ * `setLocale` helper via context so switching language never requires a hard
+ * page reload.
  */
 
 type Messages = Record<string, unknown>;
+
+const CLIENT_TIME_ZONE =
+  typeof Intl === "undefined"
+    ? "UTC"
+    : Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const loadedMessagesCache = new Map<SupportedLocale, Messages>();
+
+interface LocaleSwitchContextValue {
+  locale: SupportedLocale;
+  setLocale: (next: SupportedLocale) => Promise<void>;
+}
+
+const LocaleSwitchContext = createContext<LocaleSwitchContextValue>({
+  locale: DEFAULT_LOCALE,
+  setLocale: async () => {},
+});
+
+export function useLocaleSwitcher(): LocaleSwitchContextValue {
+  return useContext(LocaleSwitchContext);
+}
 
 function readCookieLocale(): SupportedLocale {
   if (typeof document === "undefined") {
@@ -40,12 +67,18 @@ function readCookieLocale(): SupportedLocale {
 }
 
 async function loadMessages(locale: SupportedLocale): Promise<Messages> {
+  const cached = loadedMessagesCache.get(locale);
+  if (cached) {
+    return cached;
+  }
   // Explicit branches keep the bundler to two known chunks instead of a
   // glob over locales/.
-  if (locale === "zh") {
-    return (await import("../../locales/zh.json")).default as Messages;
-  }
-  return (await import("../../locales/en.json")).default as Messages;
+  const loaded =
+    locale === "zh"
+      ? ((await import("../../locales/zh.json")).default as Messages)
+      : ((await import("../../locales/en.json")).default as Messages);
+  loadedMessagesCache.set(locale, loaded);
+  return loaded;
 }
 
 export default function LocaleProvider({ children }: { children: ReactNode }) {
@@ -56,6 +89,9 @@ export default function LocaleProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let live = true;
+    // Start `/api/feature-flags` in parallel with the locale chunk download
+    // so AppChrome finds the flag bundle warm instead of waiting sequentially.
+    preloadFlagBundle();
     const locale = readCookieLocale();
     loadMessages(locale)
       .catch(async (error) => {
@@ -74,17 +110,49 @@ export default function LocaleProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const setLocale = useCallback(async (next: SupportedLocale) => {
+    const messages = await loadMessages(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = next;
+    }
+    setState({ locale: next, messages });
+  }, []);
+
+  const switchCtx = useMemo<LocaleSwitchContextValue>(
+    () => ({
+      locale: state?.locale ?? DEFAULT_LOCALE,
+      setLocale,
+    }),
+    [state?.locale, setLocale]
+  );
+
   if (!state) {
-    return null;
+    return (
+      <div
+        aria-busy="true"
+        className="page-container loading-shell-page"
+        data-testid="locale-skeleton"
+        role="status"
+      >
+        <div aria-hidden="true" className="loading-shell-blocks">
+          <span className="loading-shell-bar loading-shell-title" />
+          <span className="loading-shell-bar loading-shell-line" />
+          <span className="loading-shell-bar loading-shell-card" />
+          <span className="loading-shell-bar loading-shell-card" />
+        </div>
+      </div>
+    );
   }
 
   return (
-    <NextIntlClientProvider
-      locale={state.locale}
-      messages={state.messages}
-      timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
-    >
-      {children}
-    </NextIntlClientProvider>
+    <LocaleSwitchContext.Provider value={switchCtx}>
+      <NextIntlClientProvider
+        locale={state.locale}
+        messages={state.messages}
+        timeZone={CLIENT_TIME_ZONE}
+      >
+        {children}
+      </NextIntlClientProvider>
+    </LocaleSwitchContext.Provider>
   );
 }
