@@ -224,6 +224,32 @@ const SECTION_GROUPS: SectionGroup[] = [
   },
 ];
 
+// getBoundingClientRect is in viewport pixels. CSS scroll margins are in
+// the main column's local units, before the accessibility scale is applied.
+function sectionOffset(el: HTMLElement) {
+  const style = getComputedStyle(el);
+  const scale = Number(style.getPropertyValue("--app-scale")) || 1;
+  return Number.parseFloat(style.scrollMarginTop) * scale;
+}
+
+// Deep links and Back can select a link outside the visible list. Move
+// only the list, and leave its position alone if the link is already in view.
+function revealLink(nav: HTMLElement, id: string) {
+  const link = nav.querySelector<HTMLAnchorElement>(`a[href="#${id}"]`);
+  if (!link) {
+    return;
+  }
+  const top = link.offsetTop - nav.scrollTop;
+  const left = link.offsetLeft - nav.scrollLeft;
+  nav.scrollBy({
+    top:
+      top < 0 ? top : Math.max(0, top + link.offsetHeight - nav.clientHeight),
+    left:
+      left < 0 ? left : Math.max(0, left + link.offsetWidth - nav.clientWidth),
+    behavior: "instant",
+  });
+}
+
 export default function SettingsSidebar({
   currentGroup = null,
 }: {
@@ -336,6 +362,7 @@ export default function SettingsSidebar({
 
   useLayoutEffect(() => {
     const content = document.querySelector(".settings-content");
+    const nav = sidebar.current?.querySelector("nav");
     if (!(content && currentGroup)) {
       return;
     }
@@ -345,12 +372,14 @@ export default function SettingsSidebar({
         return;
       }
       let next: string | null = null;
+      let offset: number | null = null;
       for (const id of ids) {
         const el = document.getElementById(id);
         if (!el) {
           continue;
         }
-        if (!next || el.getBoundingClientRect().top <= 120) {
+        offset ??= sectionOffset(el);
+        if (!next || el.getBoundingClientRect().top <= offset + 1) {
           next = id;
         }
       }
@@ -359,7 +388,12 @@ export default function SettingsSidebar({
 
     // A new group replaces the right column. Align before its first paint,
     // then only correct for cards loading above the target (e.g. Your Focus).
-    // A manual scroll or another click gives control back to the reader.
+    // Give control back to the reader on input, before an accordion can
+    // resize the column or a scroll can coincide with a late load.
+    const release = () => {
+      anchor.current = null;
+      clickLockUntil.current = 0;
+    };
     let alignedY = window.scrollY;
     let alignedHeight: number | null = null;
     const align = () => {
@@ -367,12 +401,27 @@ export default function SettingsSidebar({
         updateActive();
         return;
       }
+      const first = alignedHeight === null;
       alignedHeight = content.clientHeight;
       const el = document.getElementById(anchor.current);
       if (!el) {
+        // A feature flag can hide the destination. Start at the new
+        // group's first card instead of retaining the old group's offset.
+        // Keep observing in case the target itself is still loading.
+        if (first) {
+          const start = content.querySelector(".settings-section");
+          start?.scrollIntoView({ behavior: "instant", block: "start" });
+          alignedY = window.scrollY;
+          updateActive();
+        }
         return;
       }
-      const margin = Number.parseFloat(getComputedStyle(el).scrollMarginTop);
+      const section = el.id === "ai-timeouts" ? "developer" : el.id;
+      setActiveId(section);
+      if (nav) {
+        revealLink(nav, section);
+      }
+      const margin = sectionOffset(el);
       const top = el.getBoundingClientRect().top;
       const atEnd =
         window.scrollY + window.innerHeight >=
@@ -389,15 +438,16 @@ export default function SettingsSidebar({
       const id = hash === "dev-options" ? "developer" : hash;
       const section = id === "ai-timeouts" ? "developer" : id;
       anchor.current = ids.includes(section) ? id : null;
-      if (anchor.current) {
-        setActiveId(section);
-      }
       // The first resize notification runs before paint, after WebKit has
       // restored the previous scroll position on Back/Forward. Re-observe
       // on hash changes even if the column itself hasn't changed size.
       alignedHeight = null;
       observer.disconnect();
       observer.observe(content);
+      // The footer can shorten the list a frame after the target appears.
+      if (nav) {
+        observer.observe(nav);
+      }
     };
     const onScroll = () => {
       // WebKit can adjust scrollY as a card grows, before the resize
@@ -413,12 +463,20 @@ export default function SettingsSidebar({
     };
 
     syncFromHash();
-    window.addEventListener("hashchange", syncFromHash);
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const events = new AbortController();
+    const { signal } = events;
+    for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+      window.addEventListener(type, release, {
+        capture: true,
+        passive: true,
+        signal,
+      });
+    }
+    window.addEventListener("hashchange", syncFromHash, { signal });
+    window.addEventListener("scroll", onScroll, { passive: true, signal });
     return () => {
       observer.disconnect();
-      window.removeEventListener("hashchange", syncFromHash);
-      window.removeEventListener("scroll", onScroll);
+      events.abort();
     };
   }, [currentGroup]);
 
@@ -512,26 +570,20 @@ function SidebarLink({
   const className = `settings-sidebar-link${link.dangerZone ? " settings-sidebar-link-danger" : ""}${activeId === link.id ? " is-active" : ""}`;
   const group = groupForSection(link.id);
 
-  if (group && group !== currentGroup) {
-    return (
-      <Link
-        className={className}
-        href={`/dashboard/settings/${group}#${link.id}`}
-        scroll={false}
-      >
-        {children}
-      </Link>
-    );
-  }
+  // Keep the same anchor mounted as it becomes a local link. Replacing
+  // Link with an <a> on navigation dropped keyboard focus onto the body.
+  const local = !group || group === currentGroup;
 
   return (
-    <a
+    <Link
       aria-current={activeId === link.id ? "true" : undefined}
       className={className}
-      href={`#${link.id}`}
-      onClick={(event) => onSameGroupClick(event, link.id)}
+      href={local ? `#${link.id}` : `/dashboard/settings/${group}#${link.id}`}
+      onClick={local ? (event) => onSameGroupClick(event, link.id) : undefined}
+      prefetch={local ? false : null}
+      scroll={false}
     >
       {children}
-    </a>
+    </Link>
   );
 }

@@ -253,6 +253,74 @@ browserFlow(
 );
 
 browserFlow(
+  "settings: opening an accordion above the last card keeps the control in view",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/admin#reset");
+    const accordion = page
+      .locator("#developer .dev-options-flag-panel__accordion")
+      .last();
+    const summary = accordion.locator("summary");
+    await expect(page.locator("#reset")).toBeInViewport();
+    await expect(
+      page.locator('.settings-sidebar a[href="#reset"]')
+    ).toBeInViewport({ ratio: 0.9 });
+    await expect(summary).toBeInViewport();
+    const top = () =>
+      summary.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const start = await top();
+    await summary.click();
+    await expect(accordion).toHaveAttribute("open", "");
+    // Let the resize observer process the expansion before measuring.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
+    expect(await top()).toBe(start);
+  }
+);
+
+browserFlow(
+  "settings: keyboard navigation keeps focus and the mobile highlight follows the visible section",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/admin#backup");
+    const sidebar = page.locator(".settings-sidebar");
+    const language = sidebar.locator('a[href$="#language"]');
+    await language.focus();
+    await language.press("Enter");
+    await expect(language).toHaveAttribute("href", "#language");
+    await expect(language).toBeFocused();
+    const section = page.locator("#language");
+    await expect(section).toBeInViewport();
+    const stripBottom = await sidebar.evaluate(
+      (el) => el.getBoundingClientRect().bottom
+    );
+    const top = () => section.evaluate((el) => el.getBoundingClientRect().top);
+    await expect.poll(top).toBeGreaterThanOrEqual(stripBottom);
+
+    // Scroll slightly into Language. Its heading is still well below
+    // the desktop navigation but has reached the mobile strip.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener(
+            "scroll",
+            () => requestAnimationFrame(() => resolve()),
+            { once: true }
+          );
+          window.scrollBy({ top: 20, behavior: "instant" });
+        })
+    );
+    await expect(language).toHaveAttribute("aria-current", "true");
+  }
+);
+
+browserFlow(
   "settings: Back reaches the selected section after a fast group switch",
   async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 600 });
@@ -282,16 +350,24 @@ browserFlow(
       await route.continue();
     });
     await page.goto("/dashboard/settings/sync");
+    // Chromium's own scroll anchoring can otherwise hide a missing
+    // correction when the diagnostics grid grows above Backup.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("overflow-anchor", "none");
+    });
     await page.locator('.settings-sidebar a[href$="#backup"]').click();
+    const backup = page.locator("#backup");
+    // Part of the card can already be visible at the previous group's
+    // scroll offset. Wait for the heading to reach its intended position.
+    const margin = await backup.evaluate((el) =>
+      Number.parseFloat(getComputedStyle(el).scrollMarginTop)
+    );
     const top = () =>
-      page
-        .locator("#backup")
-        .evaluate((el) => Math.round(el.getBoundingClientRect().top));
-    await expect(page.locator("#backup")).toBeInViewport();
-    const start = await top();
+      backup.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await expect.poll(top).toBe(margin);
     diagnostics.resolve();
     await expect(page.locator(".deployment-diagnostics-grid")).toBeVisible();
-    await expect.poll(top).toBe(start);
+    await expect.poll(top).toBe(margin);
   }
 );
 

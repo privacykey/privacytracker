@@ -10405,6 +10405,8 @@ body.review-rec-print-active .review-rec-print a {
 }
 
 .settings-sidebar-nav {
+  /* Make link offsets relative to this scroller on both axes. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -10413,7 +10415,7 @@ body.review-rec-print-active .review-rec-print a {
 @media (min-width: 881px) {
   /* The footer sits outside the scaled main. Within it, reserve the sticky
      top gap (20px), page padding (48px) and a pixel for rounding at zoom.
-     Only the links scroll, even at the very bottom of the last card. */
+     Keep this space throughout so the links never shift as the footer enters. */
   .settings-sidebar-inner {
     max-height: calc(
       (100dvh - var(--settings-footer-height, 0px)) /
