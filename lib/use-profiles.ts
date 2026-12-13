@@ -33,8 +33,10 @@ import { useSettingsAutoSave } from "@/lib/use-settings-auto-save";
 
 export function useProfiles({
   router,
+  enabled = true,
 }: {
   router: ReturnType<typeof useRouter>;
+  enabled?: boolean;
 }) {
   const tPrivProfile = useTranslations("settings.privacy_profile_card");
   const tA11yProfile = useTranslations("settings.accessibility_profile_card");
@@ -188,17 +190,42 @@ export function useProfiles({
   const privacyProfileSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
+  const pendingPrivacySaveRef = useRef<{
+    enabled: boolean;
+    profile: PrivacyProfile;
+  } | null>(null);
+  const runPrivacyProfileSaveRef = useRef(runPrivacyProfileSave);
+  runPrivacyProfileSaveRef.current = runPrivacyProfileSave;
   const schedulePrivacyProfileSave = useCallback(
     (nextEnabled: boolean, nextProfile: PrivacyProfile) => {
+      pendingPrivacySaveRef.current = {
+        enabled: nextEnabled,
+        profile: nextProfile,
+      };
       if (privacyProfileSaveTimer.current) {
         clearTimeout(privacyProfileSaveTimer.current);
       }
       privacyProfileSaveTimer.current = setTimeout(() => {
         privacyProfileSaveTimer.current = null;
+        pendingPrivacySaveRef.current = null;
         runPrivacyProfileSave(nextEnabled, nextProfile);
       }, 500);
     },
     [runPrivacyProfileSave]
+  );
+  useEffect(
+    () => () => {
+      if (privacyProfileSaveTimer.current) {
+        clearTimeout(privacyProfileSaveTimer.current);
+        privacyProfileSaveTimer.current = null;
+        const pending = pendingPrivacySaveRef.current;
+        pendingPrivacySaveRef.current = null;
+        if (pending) {
+          runPrivacyProfileSaveRef.current(pending.enabled, pending.profile);
+        }
+      }
+    },
+    []
   );
 
   /**
@@ -286,13 +313,24 @@ export function useProfiles({
   const a11yProfileSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
+  const pendingA11ySaveRef = useRef<{
+    enabled: boolean;
+    profile: AccessibilityProfile;
+  } | null>(null);
+  const runA11yProfileSaveRef = useRef(runA11yProfileSave);
+  runA11yProfileSaveRef.current = runA11yProfileSave;
   const scheduleA11yProfileSave = useCallback(
     (nextEnabled: boolean, nextProfile: AccessibilityProfile) => {
+      pendingA11ySaveRef.current = {
+        enabled: nextEnabled,
+        profile: nextProfile,
+      };
       if (a11yProfileSaveTimer.current) {
         clearTimeout(a11yProfileSaveTimer.current);
       }
       a11yProfileSaveTimer.current = setTimeout(() => {
         a11yProfileSaveTimer.current = null;
+        pendingA11ySaveRef.current = null;
         runA11yProfileSave(nextEnabled, nextProfile);
       }, 500);
     },
@@ -303,6 +341,11 @@ export function useProfiles({
       if (a11yProfileSaveTimer.current) {
         clearTimeout(a11yProfileSaveTimer.current);
         a11yProfileSaveTimer.current = null;
+        const pending = pendingA11ySaveRef.current;
+        pendingA11ySaveRef.current = null;
+        if (pending) {
+          runA11yProfileSaveRef.current(pending.enabled, pending.profile);
+        }
       }
     },
     []
@@ -359,10 +402,13 @@ export function useProfiles({
   // The profiles load themselves on mount — SettingsView's shared loader
   // no longer knows they exist.
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     void loadPrivacyProfile();
     void loadA11yProfile();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once effect
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load when enabled
+  }, [enabled]);
 
   return {
     profileEnabled,

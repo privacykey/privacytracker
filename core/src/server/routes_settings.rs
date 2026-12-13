@@ -28,7 +28,7 @@ use super::flags::{build_rows, context_from_db, FlagRow};
 use super::json::{json_error, json_ok};
 use super::layout::read_layout_with_match;
 use super::routes_detail::normalize_ai_provider;
-use super::settings::{get_setting_with, set_setting_with};
+use super::settings::{get_setting_with, get_settings_map, set_setting_with};
 use super::trust::is_network_exposed;
 use super::webhook::mask_webhook_url;
 use super::AppState;
@@ -83,62 +83,92 @@ struct SettingsBody {
 const DEFAULT_COUNTRY: &str = "us";
 const MASKED_SECRET_VALUE: &str = "__SET__";
 
+const SETTINGS_KEYS: [&str; 28] = [
+    "ai_api_key",
+    "app_country",
+    "notification_webhook_url",
+    "sync_schedule",
+    "last_auto_sync",
+    "sync_running",
+    "ai_provider",
+    "ai_base_url",
+    "ai_model",
+    "ai_summarize_on_import",
+    "ai_debug_logging",
+    "ai_timeout_direct_ms",
+    "ai_timeout_chunk_ms",
+    "ai_timeout_merge_ms",
+    "policy_diff_alert_days",
+    "policy_scrape_throttle_enabled",
+    "policy_scrape_throttle_minutes",
+    "policy_scrape_disabled",
+    "wayback_show_imported",
+    "track_accessibility_labels",
+    "queue_show_progress_bar",
+    "cfgutil_imported_at",
+    "notification_webhook_format",
+    "notification_webhook_frequency",
+    "notification_quiet_hours_start",
+    "notification_quiet_hours_end",
+    "background_wizard_completed_at",
+    "background_wizard_dismissed_at",
+];
+
 pub async fn settings(State(state): State<AppState>) -> Response {
     let conn = state.db();
     let body = (|| -> rusqlite::Result<SettingsBody> {
-        let get = |key: &str, default: &str| get_setting_with(&conn, key, default);
+        let map = get_settings_map(&conn, &SETTINGS_KEYS)?;
+        let get = |key: &str, default: &str| {
+            map.get(key)
+                .cloned()
+                .unwrap_or_else(|| default.to_string())
+        };
 
-        let stored_key = get("ai_api_key", "")?;
-        let stored_country = get("app_country", "")?;
-        let stored_webhook_url = get("notification_webhook_url", "")?;
+        let stored_key = get("ai_api_key", "");
+        let stored_country = get("app_country", "");
+        let stored_webhook_url = get("notification_webhook_url", "");
 
         Ok(SettingsBody {
-            sync_schedule: get("sync_schedule", "manual")?,
-            last_auto_sync: get("last_auto_sync", "0")?,
-            sync_running: get("sync_running", "false")?,
-            // `storedCountry || DEFAULT_COUNTRY` and `!!storedCountry`: both
-            // are emptiness tests, so they agree — unlike the focus route's
-            // audience pair, which reads one key two ways.
+            sync_schedule: get("sync_schedule", "manual"),
+            last_auto_sync: get("last_auto_sync", "0"),
+            sync_running: get("sync_running", "false"),
             app_country: if stored_country.is_empty() {
                 DEFAULT_COUNTRY.to_string()
             } else {
                 stored_country.clone()
             },
             app_country_explicit: !stored_country.is_empty(),
-            ai_provider: normalize_ai_provider(&get("ai_provider", "disabled")?),
+            ai_provider: normalize_ai_provider(&get("ai_provider", "disabled")),
             ai_api_key: if stored_key.is_empty() {
                 ""
             } else {
                 MASKED_SECRET_VALUE
             },
             ai_api_key_set: !stored_key.is_empty(),
-            ai_base_url: get("ai_base_url", "")?,
-            ai_model: get("ai_model", "")?,
-            ai_summarize_on_import: get("ai_summarize_on_import", "false")?,
-            ai_debug_logging: get("ai_debug_logging", "false")?,
-            ai_timeout_direct_ms: get("ai_timeout_direct_ms", "")?,
-            ai_timeout_chunk_ms: get("ai_timeout_chunk_ms", "")?,
-            ai_timeout_merge_ms: get("ai_timeout_merge_ms", "")?,
-            policy_diff_alert_days: get("policy_diff_alert_days", "90")?,
-            // Three `!== "false"` reads and one `=== "true"`: only the exact
-            // lowercase literal flips each of them.
-            policy_scrape_throttle_enabled: get("policy_scrape_throttle_enabled", "true")?
+            ai_base_url: get("ai_base_url", ""),
+            ai_model: get("ai_model", ""),
+            ai_summarize_on_import: get("ai_summarize_on_import", "false"),
+            ai_debug_logging: get("ai_debug_logging", "false"),
+            ai_timeout_direct_ms: get("ai_timeout_direct_ms", ""),
+            ai_timeout_chunk_ms: get("ai_timeout_chunk_ms", ""),
+            ai_timeout_merge_ms: get("ai_timeout_merge_ms", ""),
+            policy_diff_alert_days: get("policy_diff_alert_days", "90"),
+            policy_scrape_throttle_enabled: get("policy_scrape_throttle_enabled", "true")
                 != "false",
-            policy_scrape_throttle_minutes: get("policy_scrape_throttle_minutes", "60")?,
-            policy_scrape_disabled: get("policy_scrape_disabled", "false")? == "true",
-            wayback_show_imported: get("wayback_show_imported", "true")? != "false",
-            track_accessibility_labels: get("track_accessibility_labels", "true")? != "false",
-            queue_show_progress_bar: get("queue_show_progress_bar", "true")? != "false",
-            cfgutil_imported_at: get("cfgutil_imported_at", "")?,
+            policy_scrape_throttle_minutes: get("policy_scrape_throttle_minutes", "60"),
+            policy_scrape_disabled: get("policy_scrape_disabled", "false") == "true",
+            wayback_show_imported: get("wayback_show_imported", "true") != "false",
+            track_accessibility_labels: get("track_accessibility_labels", "true") != "false",
+            queue_show_progress_bar: get("queue_show_progress_bar", "true") != "false",
+            cfgutil_imported_at: get("cfgutil_imported_at", ""),
             notification_webhook_url: mask_webhook_url(&stored_webhook_url),
             notification_webhook_url_set: !stored_webhook_url.is_empty(),
-            notification_webhook_format: get("notification_webhook_format", "generic")?,
-            notification_webhook_frequency: get("notification_webhook_frequency", "immediate")?,
-            notification_quiet_hours_start: get("notification_quiet_hours_start", "")?,
-            notification_quiet_hours_end: get("notification_quiet_hours_end", "")?,
-            background_wizard_completed_at: get("background_wizard_completed_at", "")?,
-            background_wizard_dismissed_at: get("background_wizard_dismissed_at", "")?,
-            // `adminTokenRequiredForRequest(request)` ignores its argument.
+            notification_webhook_format: get("notification_webhook_format", "generic"),
+            notification_webhook_frequency: get("notification_webhook_frequency", "immediate"),
+            notification_quiet_hours_start: get("notification_quiet_hours_start", ""),
+            notification_quiet_hours_end: get("notification_quiet_hours_end", ""),
+            background_wizard_completed_at: get("background_wizard_completed_at", ""),
+            background_wizard_dismissed_at: get("background_wizard_dismissed_at", ""),
             admin_token_required: admin_token_configured() || is_network_exposed(),
         })
     })();
@@ -243,6 +273,7 @@ pub async fn desktop_settings(State(state): State<AppState>, headers: HeaderMap)
     let env_says_desktop =
         crate::host_env::var("PRIVACYTRACKER_RUNTIME").as_deref() == Ok("desktop");
     if (header_says_desktop || env_says_desktop)
+        && get_setting_with(&conn, "runtime_environment", "").as_deref() != Ok("desktop")
         && set_setting_with(&conn, "runtime_environment", "desktop").is_err()
     {
         return internal_error();
@@ -254,53 +285,66 @@ pub async fn desktop_settings(State(state): State<AppState>, headers: HeaderMap)
     }
 }
 
-/// `serialise(readAll())`: the eleven rows decoded, then aliased.
+const DESKTOP_SETTINGS_KEYS: [&str; 11] = [
+    "desktop_hide_dock",
+    "desktop_launch_hidden",
+    "desktop_autostart",
+    "desktop_native_notifications",
+    "desktop_global_shortcut",
+    "desktop_require_unlock",
+    "desktop_auto_lock_idle_minutes",
+    "desktop_theme_override",
+    "desktop_devtools_open",
+    "desktop_tray_visible",
+    "desktop_zoom_level",
+];
+
+/// `serialise(readAll())`: the eleven rows decoded from a single query, then aliased.
 pub(super) fn read_desktop(conn: &rusqlite::Connection) -> rusqlite::Result<DesktopBody> {
-    (|| -> rusqlite::Result<DesktopBody> {
-        let get = |key: &str| get_setting_with(conn, key, "");
-        let hide_dock = desktop_bool(&get("desktop_hide_dock")?, false);
-        let launch_hidden = desktop_bool(&get("desktop_launch_hidden")?, false);
-        let autostart = desktop_bool(&get("desktop_autostart")?, false);
-        let native_notifications = desktop_bool(&get("desktop_native_notifications")?, true);
-        let global_shortcut = {
-            let raw = get("desktop_global_shortcut")?;
-            if raw.is_empty() {
-                DEFAULT_GLOBAL_SHORTCUT.to_string()
-            } else {
-                raw
-            }
-        };
-        let require_unlock = desktop_bool(&get("desktop_require_unlock")?, false);
-        let auto_lock_idle_minutes = desktop_auto_lock(&get("desktop_auto_lock_idle_minutes")?);
-        let theme_override = desktop_theme(&get("desktop_theme_override")?);
-        let devtools_open = desktop_bool(&get("desktop_devtools_open")?, false);
-        let tray_visible = desktop_bool(&get("desktop_tray_visible")?, true);
-        let zoom_level = js_number(desktop_zoom(&get("desktop_zoom_level")?));
-        Ok(DesktopBody {
-            hide_dock,
-            launch_hidden,
-            autostart,
-            native_notifications,
-            global_shortcut: global_shortcut.clone(),
-            require_unlock,
-            auto_lock_idle_minutes,
-            theme_override: theme_override.clone(),
-            devtools_open,
-            tray_visible,
-            zoom_level: zoom_level.clone(),
-            desktop_hide_dock: hide_dock,
-            desktop_launch_hidden: launch_hidden,
-            desktop_autostart: autostart,
-            desktop_native_notifications: native_notifications,
-            desktop_global_shortcut: global_shortcut,
-            desktop_require_unlock: require_unlock,
-            desktop_auto_lock_idle_minutes: auto_lock_idle_minutes,
-            desktop_theme_override: theme_override,
-            desktop_devtools_open: devtools_open,
-            desktop_tray_visible: tray_visible,
-            desktop_zoom_level: zoom_level,
-        })
-    })()
+    let map = get_settings_map(conn, &DESKTOP_SETTINGS_KEYS)?;
+    let get = |key: &str| map.get(key).map(String::as_str).unwrap_or("");
+    let hide_dock = desktop_bool(get("desktop_hide_dock"), false);
+    let launch_hidden = desktop_bool(get("desktop_launch_hidden"), false);
+    let autostart = desktop_bool(get("desktop_autostart"), false);
+    let native_notifications = desktop_bool(get("desktop_native_notifications"), true);
+    let global_shortcut = {
+        let raw = get("desktop_global_shortcut");
+        if raw.is_empty() {
+            DEFAULT_GLOBAL_SHORTCUT.to_string()
+        } else {
+            raw.to_string()
+        }
+    };
+    let require_unlock = desktop_bool(get("desktop_require_unlock"), false);
+    let auto_lock_idle_minutes = desktop_auto_lock(get("desktop_auto_lock_idle_minutes"));
+    let theme_override = desktop_theme(get("desktop_theme_override"));
+    let devtools_open = desktop_bool(get("desktop_devtools_open"), false);
+    let tray_visible = desktop_bool(get("desktop_tray_visible"), true);
+    let zoom_level = js_number(desktop_zoom(get("desktop_zoom_level")));
+    Ok(DesktopBody {
+        hide_dock,
+        launch_hidden,
+        autostart,
+        native_notifications,
+        global_shortcut: global_shortcut.clone(),
+        require_unlock,
+        auto_lock_idle_minutes,
+        theme_override: theme_override.clone(),
+        devtools_open,
+        tray_visible,
+        zoom_level: zoom_level.clone(),
+        desktop_hide_dock: hide_dock,
+        desktop_launch_hidden: launch_hidden,
+        desktop_autostart: autostart,
+        desktop_native_notifications: native_notifications,
+        desktop_global_shortcut: global_shortcut,
+        desktop_require_unlock: require_unlock,
+        desktop_auto_lock_idle_minutes: auto_lock_idle_minutes,
+        desktop_theme_override: theme_override,
+        desktop_devtools_open: devtools_open,
+        desktop_tray_visible: tray_visible,
+        desktop_zoom_level: zoom_level,
+    })
 }
 
 // ── /api/dashboard/layout ────────────────────────────────────────────

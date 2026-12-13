@@ -320,7 +320,11 @@ export default function DesktopAppSection() {
   const disabled = (key: string) => saving === key;
 
   return (
-    <section aria-labelledby="desktop-app-heading" className="settings-section">
+    <section
+      aria-labelledby="desktop-app-heading"
+      className="settings-section"
+      id="desktop-app"
+    >
       <h2 id="desktop-app-heading">{tDesk("heading")}</h2>
       <p className="muted">{tDesk("subhead")}</p>
 

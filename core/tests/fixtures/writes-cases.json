@@ -1167,6 +1167,10 @@
    ],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "sync_schedule",
@@ -1356,6 +1360,10 @@
      ]
     },
     {
+     "sql": "COMMIT",
+     "params": []
+    },
+    {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
      "params": [
       "00000000-0000-4000-8000-000000000001",
@@ -1530,11 +1538,19 @@
    ],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "ai_provider",
       "openai"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -1615,6 +1631,10 @@
    ],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "ai_provider",
@@ -1627,6 +1647,10 @@
       "ai_api_key",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -1721,22 +1745,9 @@
    "adminToken": null,
    "repeat": 1,
    "setup": [],
-   "stream": [
-    {
-     "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
-     "params": [
-      "sync_schedule",
-      "weekly"
-     ]
-    }
-   ],
+   "stream": [],
    "rows": {
-    "app_settings": [
-     {
-      "key": "sync_schedule",
-      "value": "weekly"
-     }
-    ],
+    "app_settings": [],
     "feature_flag_overrides": [],
     "activity_log": [],
     "audit_log": []
@@ -1883,11 +1894,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "ai_api_key",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -1949,11 +1968,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "ai_base_url",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -2108,11 +2135,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "ai_base_url",
       "https://api.example.com/v2"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -2329,11 +2364,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "policy_diff_alert_days",
       "0"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -2457,11 +2500,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "cfgutil_imported_at",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -2817,11 +2868,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "notification_webhook_url",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -2914,11 +2973,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "notification_webhook_format",
       "generic"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3073,6 +3140,10 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "notification_quiet_hours_start",
@@ -3085,6 +3156,10 @@
       "notification_quiet_hours_end",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3212,11 +3287,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "background_wizard_dismissed_at",
       ""
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3652,11 +3735,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3718,11 +3809,19 @@
    "setup": [],
    "stream": [
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3737,11 +3836,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3756,11 +3863,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3775,11 +3890,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3794,11 +3917,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3813,11 +3944,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3832,11 +3971,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3851,11 +3998,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3870,11 +4025,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3889,11 +4052,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3908,11 +4079,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3927,11 +4106,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3946,11 +4133,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3965,11 +4160,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -3984,11 +4187,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4003,11 +4214,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4022,11 +4241,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4041,11 +4268,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4060,11 +4295,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4079,11 +4322,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4098,11 +4349,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4117,11 +4376,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4136,11 +4403,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4155,11 +4430,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4174,11 +4457,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4193,11 +4484,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4212,11 +4511,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4231,11 +4538,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4250,11 +4565,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",
@@ -4269,11 +4592,19 @@
      ]
     },
     {
+     "sql": "BEGIN",
+     "params": []
+    },
+    {
      "sql": "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
      "params": [
       "app_country",
       "au"
      ]
+    },
+    {
+     "sql": "COMMIT",
+     "params": []
     },
     {
      "sql": "\n      INSERT INTO audit_log (id, created_at, action, actor_ip, user_agent, detail, success)\n      VALUES (?, ?, ?, ?, ?, ?, ?)\n    ",

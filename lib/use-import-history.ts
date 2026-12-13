@@ -186,11 +186,8 @@ export function useImportHistory({
   // being edited.
   const [changeMatch, setChangeMatch] = useState<ChangeMatchState | null>(null);
 
-  // Tick counter used to re-render queued-row countdowns every second. We
-  // only bump it while the user has queued items and an import expanded,
-  // otherwise the interval is a no-op. The counter value is never read — it
-  // just forces a render so `fmtQueueCountdown` recomputes against Date.now().
-  const [, setNowTick] = useState(0);
+  // Countdown ticks are isolated inside ImportHistorySection's
+  // LiveQueueCountdownText so queued items never re-render SettingsView at 1Hz.
   // Set true while we're kicking a manual drain (bulk "Retry queue now" /
   // per-row retry), so the UI can show a spinner + disable concurrent clicks.
   const [retryingQueue, setRetryingQueue] = useState(false);
@@ -1271,22 +1268,6 @@ export function useImportHistory({
     }
     setDeleting(false);
   };
-
-  // One-second tick to keep queued-row countdowns ("next retry in ~42s")
-  // fresh between the 10s provider polls. We only run the interval while
-  // there are queued items — no point re-rendering otherwise.
-  const hasQueuedItems =
-    importQueue.state.queued > 0 ||
-    Object.values(expandedItems).some((list) =>
-      list.some((i) => i.status === "queued")
-    );
-  useEffect(() => {
-    if (!hasQueuedItems) {
-      return;
-    }
-    const id = setInterval(() => setNowTick((t) => (t + 1) & 0xff_ff), 1000);
-    return () => clearInterval(id);
-  }, [hasQueuedItems]);
 
   return {
     imports,

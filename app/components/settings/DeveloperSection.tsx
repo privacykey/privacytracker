@@ -14,15 +14,22 @@
  * Anchor id `developer` matches the SettingsSidebar entry.
  */
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useFlagValuesWithDefaults } from "@/lib/use-flag-bundle";
 import type { useSettingsAutoSave } from "@/lib/use-settings-auto-save";
-import DevOptionsFeatureFlagPanel from "../DevOptionsFeatureFlagPanel";
 import TasksResetRow from "../TasksResetRow";
 import ActivityLogPanel from "./ActivityLogPanel";
 import AiDebugLogPanel from "./AiDebugLogPanel";
 import AiTimeoutsPanel from "./AiTimeoutsPanel";
+
+// Dynamically load the 1,592-line feature-flag authoring panel so non-admin
+// Settings routes don't pay its JS parse/bundle cost.
+const DevOptionsFeatureFlagPanel = dynamic(
+  () => import("../DevOptionsFeatureFlagPanel"),
+  { ssr: false }
+);
 
 type TimeoutAutoSave = ReturnType<typeof useSettingsAutoSave<string>>;
 

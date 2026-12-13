@@ -51,9 +51,11 @@ import { formatWaybackClockTime } from "@/lib/wayback-time";
 export function useWayback({
   showToast,
   taskCenter,
+  enabled = true,
 }: {
   showToast: (msg: string) => void;
   taskCenter: ReturnType<typeof useTaskCenter>;
+  enabled?: boolean;
 }) {
   const tWayback = useTranslations("settings.wayback");
   const tBulkStream = useTranslations("settings.bulk_stream");
@@ -757,6 +759,9 @@ export function useWayback({
   // flight (started in another tab or before a navigation). The poller
   // effect above takes over from there while `waybackRunning` is true.
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     void loadWaybackLastRun();
     let cancelled = false;
     (async () => {
@@ -775,8 +780,8 @@ export function useWayback({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once effect
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load when enabled
+  }, [enabled]);
 
   /** Settings-loader seam: SettingsView fetches every settings key in one
    *  request and hands the wayback slice over here. */

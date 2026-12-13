@@ -13,17 +13,64 @@ const INTERVALS_MS: Record<SyncSchedule, number> = {
   weekly: 7 * 24 * 60 * 60 * 1000,
 };
 
+let getSettingStmt: ReturnType<
+  typeof db.prepare<[string], { value?: string }>
+> | null = null;
+let setSettingStmt: ReturnType<typeof db.prepare<[string, string]>> | null =
+  null;
+
 export function getSetting(key: string, defaultValue = ""): string {
-  return (
-    (db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as any)
-      ?.value ?? defaultValue
+  getSettingStmt ??= db.prepare<[string], { value?: string }>(
+    "SELECT value FROM app_settings WHERE key = ?"
   );
+  return getSettingStmt.get(key)?.value ?? defaultValue;
+}
+
+/**
+ * Batch-read multiple `app_settings` rows in a single `WHERE key IN (...)`
+ * query. Missing keys are omitted from the returned Map.
+ */
+export function getSettingsMap(keys: readonly string[]): Map<string, string> {
+  const map = new Map<string, string>();
+  if (keys.length === 0) {
+    return map;
+  }
+  const placeholders = keys.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT key, value FROM app_settings WHERE key IN (${placeholders})`
+    )
+    .all(...keys) as Array<{ key: string; value: string }>;
+  for (const row of rows) {
+    map.set(row.key, row.value);
+  }
+  return map;
 }
 
 export function setSetting(key: string, value: string): void {
-  db.prepare(
+  setSettingStmt ??= db.prepare<[string, string]>(
     "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)"
-  ).run(key, value);
+  );
+  setSettingStmt.run(key, value);
+}
+
+/** Write multiple `app_settings` pairs atomically in a single transaction. */
+export function setSettingsTransactional(
+  entries: ReadonlyArray<readonly [string, string]>
+): void {
+  if (entries.length === 0) {
+    return;
+  }
+  setSettingStmt ??= db.prepare<[string, string]>(
+    "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)"
+  );
+  const stmt = setSettingStmt;
+  const txn = db.transaction(() => {
+    for (const [key, value] of entries) {
+      stmt.run(key, value);
+    }
+  });
+  txn();
 }
 
 /**

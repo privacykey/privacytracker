@@ -35,7 +35,13 @@ const DEFAULT_BACKUP_SNAPSHOT_SETTINGS: BackupSnapshotSettings = {
   nextRunAt: null,
 };
 
-export function useBackup({ showToast }: { showToast: (msg: string) => void }) {
+export function useBackup({
+  showToast,
+  enabled = true,
+}: {
+  showToast: (msg: string) => void;
+  enabled?: boolean;
+}) {
   const tBackupCard = useTranslations("settings.backup_card");
   const tToast = useTranslations("settings.toasts");
 
@@ -361,9 +367,12 @@ export function useBackup({ showToast }: { showToast: (msg: string) => void }) {
   // Self-loading, same as the other subsystem hooks — SettingsView's
   // shared mount loader no longer knows backups exist.
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     void loadBackupSnapshots();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once effect
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load when enabled
+  }, [enabled]);
 
   return {
     exportingBackup,
