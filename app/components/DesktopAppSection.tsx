@@ -39,6 +39,7 @@ import {
   setTrayVisible,
   toggleDevtools,
 } from "@/lib/desktop";
+import "./desktop-app-section.css";
 
 type ThemeMode = "system" | "light" | "dark";
 
@@ -322,253 +323,319 @@ export default function DesktopAppSection() {
   return (
     <section
       aria-labelledby="desktop-app-heading"
-      className="settings-section"
+      className="settings-section desktop-app-section"
       id="desktop-app"
     >
-      <h2 id="desktop-app-heading">{tDesk("heading")}</h2>
-      <p className="muted">{tDesk("subhead")}</p>
+      <h2 className="settings-section-title" id="desktop-app-heading">
+        {tDesk("heading")}
+      </h2>
+      <p className="settings-section-subtitle">{tDesk("subhead")}</p>
 
       {/* --- Launch & window --------------------------------------------- */}
-      <h3>{tDesk("section_launch")}</h3>
+      <section className="settings-subsection">
+        <header className="settings-subsection-header">
+          <h3 className="settings-subsection-title">
+            {tDesk("section_launch")}
+          </h3>
+        </header>
 
-      <label className="settings-row">
-        <input
-          checked={settings.autostart}
-          disabled={disabled("autostart")}
-          onChange={(e) => onToggleAutostart(e.target.checked)}
-          type="checkbox"
-        />
-        <span>
-          <strong>{tDesk("autostart_label")}</strong>
-          <span className="muted block">{tDesk("autostart_help")}</span>
-        </span>
-      </label>
-
-      <label className="settings-row">
-        <input
-          checked={settings.launch_hidden}
-          disabled={disabled("launch_hidden")}
-          onChange={(e) => onToggleLaunchHidden(e.target.checked)}
-          type="checkbox"
-        />
-        <span>
-          <strong>{tDesk("launch_hidden_label")}</strong>
-          <span className="muted block">{tDesk("launch_hidden_help")}</span>
-        </span>
-      </label>
-
-      <label className="settings-row">
-        <input
-          checked={settings.hide_dock}
-          disabled={disabled("hide_dock")}
-          onChange={(e) => onToggleHideDock(e.target.checked)}
-          type="checkbox"
-        />
-        <span>
-          <strong>{tDesk("hide_dock_label")}</strong>
-          <span className="muted block">{tDesk("hide_dock_help")}</span>
-        </span>
-      </label>
-
-      {/* Menu-bar tray icon — show/hide live. Default on. When off, the
-          tray icon disappears from the macOS menu bar and the only way
-          to bring the window back is via the Dock (or `open` from
-          Terminal). The server + scheduler keep running either
-          way; this is purely about the visible affordance. */}
-      <label className="settings-row">
-        <input
-          checked={settings.tray_visible}
-          disabled={disabled("tray_visible")}
-          onChange={(e) => onToggleTrayVisible(e.target.checked)}
-          type="checkbox"
-        />
-        <span>
-          <strong>{tDesk("tray_visible_label")}</strong>
-          <span className="muted block">{tDesk("tray_visible_help")}</span>
-        </span>
-      </label>
+        <div className="desktop-app-rows">
+          <ToggleRow
+            checked={settings.autostart}
+            disabled={disabled("autostart")}
+            help={tDesk("autostart_help")}
+            label={tDesk("autostart_label")}
+            onChange={onToggleAutostart}
+          />
+          <ToggleRow
+            checked={settings.launch_hidden}
+            disabled={disabled("launch_hidden")}
+            help={tDesk("launch_hidden_help")}
+            label={tDesk("launch_hidden_label")}
+            onChange={onToggleLaunchHidden}
+          />
+          <ToggleRow
+            checked={settings.hide_dock}
+            disabled={disabled("hide_dock")}
+            help={tDesk("hide_dock_help")}
+            label={tDesk("hide_dock_label")}
+            onChange={onToggleHideDock}
+          />
+          {/* Menu-bar tray icon — show/hide live. Default on. When off, the
+              tray icon disappears from the macOS menu bar and the only way
+              to bring the window back is via the Dock (or `open` from
+              Terminal). The server + scheduler keep running either
+              way; this is purely about the visible affordance. */}
+          <ToggleRow
+            checked={settings.tray_visible}
+            disabled={disabled("tray_visible")}
+            help={tDesk("tray_visible_help")}
+            label={tDesk("tray_visible_label")}
+            onChange={onToggleTrayVisible}
+          />
+        </div>
+      </section>
 
       {/* --- Notifications ----------------------------------------------- */}
-      <h3>{tDesk("section_notifications")}</h3>
+      <section className="settings-subsection">
+        <header className="settings-subsection-header">
+          <h3 className="settings-subsection-title">
+            {tDesk("section_notifications")}
+          </h3>
+        </header>
 
-      <label className="settings-row">
-        <input
+        <ToggleRow
           checked={settings.native_notifications}
           disabled={disabled("native_notifications")}
-          onChange={(e) => onToggleNativeNotifications(e.target.checked)}
-          type="checkbox"
+          help={tDesk("native_notifs_help")}
+          label={tDesk("native_notifs_label")}
+          onChange={onToggleNativeNotifications}
         />
-        <span>
-          <strong>{tDesk("native_notifs_label")}</strong>
-          <span className="muted block">{tDesk("native_notifs_help")}</span>
-        </span>
-      </label>
+      </section>
 
       {/* --- Global shortcut & URL scheme -------------------------------- */}
-      <h3>{tDesk("section_keyboard")}</h3>
+      <section className="settings-subsection">
+        <header className="settings-subsection-header">
+          <h3 className="settings-subsection-title">
+            {tDesk("section_keyboard")}
+          </h3>
+        </header>
 
-      <div className="settings-row">
-        <label className="block" htmlFor="desktop-shortcut">
-          <strong>{tDesk("shortcut_label")}</strong>
-          <span className="muted block">
+        <div className="settings-field">
+          <label className="settings-field-label" htmlFor="desktop-shortcut">
+            {tDesk("shortcut_label")}
+          </label>
+          <span className="settings-field-help" id="desktop-shortcut-help">
             {tDesk("shortcut_help_pre")}
             <code>CmdOrCtrl+Shift+P</code>
             {tDesk("shortcut_help_or")}
             <code>Alt+Space</code>
             {tDesk("shortcut_help_post")}
           </span>
-        </label>
-        <input
-          autoCapitalize="off"
-          autoCorrect="off"
-          disabled={disabled("shortcut")}
-          id="desktop-shortcut"
-          onChange={(e) => setShortcutDraft(e.target.value)}
-          spellCheck={false}
-          style={{ fontFamily: "monospace", minWidth: 240 }}
-          type="text"
-          value={shortcutDraft}
-        />
-        <button
-          disabled={
-            disabled("shortcut") ||
-            shortcutDraft.trim() === settings.global_shortcut
-          }
-          onClick={onSaveShortcut}
-          type="button"
-        >
-          {tDesk("shortcut_apply")}
-        </button>
-      </div>
+          <div className="desktop-app-inline">
+            <input
+              aria-describedby="desktop-shortcut-help"
+              autoCapitalize="off"
+              autoCorrect="off"
+              className="settings-input desktop-app-mono"
+              disabled={disabled("shortcut")}
+              id="desktop-shortcut"
+              onChange={(e) => setShortcutDraft(e.target.value)}
+              spellCheck={false}
+              type="text"
+              value={shortcutDraft}
+            />
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={
+                disabled("shortcut") ||
+                shortcutDraft.trim() === settings.global_shortcut
+              }
+              onClick={onSaveShortcut}
+              type="button"
+            >
+              {tDesk("shortcut_apply")}
+            </button>
+          </div>
+        </div>
 
-      <p className="muted">
-        {tDesk("url_scheme_pre")}
-        <code>privacytracker://app/&lt;id&gt;</code>
-        {tDesk("url_scheme_post")}
-      </p>
+        <p className="settings-field-help desktop-app-note">
+          {tDesk("url_scheme_pre")}
+          <code>privacytracker://app/&lt;id&gt;</code>
+          {tDesk("url_scheme_post")}
+        </p>
+      </section>
 
       {/* --- Security ---------------------------------------------------- */}
-      <h3>{tDesk("section_security")}</h3>
+      <section className="settings-subsection">
+        <header className="settings-subsection-header">
+          <h3 className="settings-subsection-title">
+            {tDesk("section_security")}
+          </h3>
+        </header>
 
-      <label className="settings-row">
-        <input
-          checked={settings.require_unlock}
-          disabled={disabled("require_unlock")}
-          onChange={(e) => onToggleRequireUnlock(e.target.checked)}
-          type="checkbox"
-        />
-        <span>
-          <strong>{tDesk("require_unlock_label")}</strong>
-          <span className="muted block">{tDesk("require_unlock_help")}</span>
-        </span>
-      </label>
+        <div className="desktop-app-rows">
+          <ToggleRow
+            checked={settings.require_unlock}
+            disabled={disabled("require_unlock")}
+            help={tDesk("require_unlock_help")}
+            label={tDesk("require_unlock_label")}
+            onChange={onToggleRequireUnlock}
+          />
 
-      <div className="settings-row">
-        <label htmlFor="auto-lock">
-          <strong>{tDesk("auto_lock_label")}</strong>
-          <span className="muted block">
-            {tDesk("auto_lock_help_pre")}
-            <code>0</code>
-            {tDesk("auto_lock_help_post")}
-          </span>
-        </label>
-        <input
-          disabled={disabled("auto_lock") || !settings.require_unlock}
-          id="auto-lock"
-          max={1440}
-          min={0}
-          onChange={(e) => onAutoLockChange(e.target.value)}
-          step={5}
-          style={{ width: 80 }}
-          type="number"
-          value={settings.auto_lock_idle_minutes}
-        />
-        <button disabled={touchIdBusy} onClick={onTestTouchId} type="button">
-          {touchIdBusy ? tDesk("touchid_waiting") : tDesk("touchid_test")}
-        </button>
-      </div>
+          <div className="settings-field">
+            <label className="settings-field-label" htmlFor="auto-lock">
+              {tDesk("auto_lock_label")}
+            </label>
+            <span className="settings-field-help" id="auto-lock-help">
+              {tDesk("auto_lock_help_pre")}
+              <code>0</code>
+              {tDesk("auto_lock_help_post")}
+            </span>
+            <div className="desktop-app-inline">
+              <input
+                aria-describedby="auto-lock-help"
+                className="settings-input desktop-app-number"
+                disabled={disabled("auto_lock") || !settings.require_unlock}
+                id="auto-lock"
+                max={1440}
+                min={0}
+                onChange={(e) => onAutoLockChange(e.target.value)}
+                step={5}
+                type="number"
+                value={settings.auto_lock_idle_minutes}
+              />
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={touchIdBusy}
+                onClick={onTestTouchId}
+                type="button"
+              >
+                {touchIdBusy ? tDesk("touchid_waiting") : tDesk("touchid_test")}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* --- Appearance -------------------------------------------------- */}
-      <h3>{tDesk("section_appearance")}</h3>
+      <section className="settings-subsection">
+        <header className="settings-subsection-header">
+          <h3 className="settings-subsection-title">
+            {tDesk("section_appearance")}
+          </h3>
+        </header>
 
-      <div
-        aria-labelledby="theme-heading"
-        className="settings-row"
-        role="radiogroup"
-      >
-        <span className="block" id="theme-heading">
-          <strong>{tDesk("theme_label")}</strong>
-        </span>
-        {(["system", "light", "dark"] as ThemeMode[]).map((mode) => (
-          <label key={mode} style={{ marginRight: 12 }}>
-            <input
-              checked={settings.theme_override === mode}
-              disabled={disabled("theme")}
-              name="theme-override"
-              onChange={() => onThemeChange(mode)}
-              type="radio"
-              value={mode}
-            />{" "}
-            {mode === "system"
-              ? tDesk("theme_system")
-              : mode === "light"
-                ? tDesk("theme_light")
-                : tDesk("theme_dark")}
-          </label>
-        ))}
-      </div>
+        <div className="settings-field">
+          <span className="settings-field-label" id="theme-heading">
+            {tDesk("theme_label")}
+          </span>
+          {/* Native radios, visually hidden, inside segmented-toggle pills:
+              the arrow-key behaviour and radiogroup semantics come from the
+              browser, the look from the shared filter control. */}
+          <div
+            aria-labelledby="theme-heading"
+            className="segmented-toggle desktop-app-theme"
+            role="radiogroup"
+          >
+            {(["system", "light", "dark"] as ThemeMode[]).map((mode) => (
+              <label
+                className={`segmented-toggle-btn${
+                  settings.theme_override === mode ? " is-active" : ""
+                }`}
+                key={mode}
+              >
+                <input
+                  checked={settings.theme_override === mode}
+                  className="sr-only"
+                  disabled={disabled("theme")}
+                  name="theme-override"
+                  onChange={() => onThemeChange(mode)}
+                  type="radio"
+                  value={mode}
+                />
+                {mode === "system"
+                  ? tDesk("theme_system")
+                  : mode === "light"
+                    ? tDesk("theme_light")
+                    : tDesk("theme_dark")}
+              </label>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {/* --- Diagnostics -------------------------------------------------- */}
-      <h3>{tDesk("section_diagnostics")}</h3>
+      <section className="settings-subsection">
+        <header className="settings-subsection-header">
+          <h3 className="settings-subsection-title">
+            {tDesk("section_diagnostics")}
+          </h3>
+        </header>
 
-      <div
-        className="settings-row"
-        style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-      >
-        <button
-          onClick={() => {
-            openDataDir();
-          }}
-          type="button"
-        >
-          {tDesk("show_data_folder")}
-        </button>
-        <button
-          onClick={() => {
-            openLogDir();
-          }}
-          type="button"
-        >
-          {tDesk("show_log_folder")}
-        </button>
-        <button onClick={onCopyDiagnostics} type="button">
-          {tDesk("copy_diagnostics")}
-        </button>
-        <button
-          onClick={() => {
-            toggleDevtools();
-          }}
-          type="button"
-        >
-          {tDesk("toggle_devtools")}
-        </button>
-      </div>
-      <p className="muted">
-        {tDesk("diagnostics_help_pre")}
-        <code>privacy.db</code>
-        {tDesk("diagnostics_help_post")}
-      </p>
+        <div className="desktop-app-inline">
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              openDataDir();
+            }}
+            type="button"
+          >
+            {tDesk("show_data_folder")}
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              openLogDir();
+            }}
+            type="button"
+          >
+            {tDesk("show_log_folder")}
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={onCopyDiagnostics}
+            type="button"
+          >
+            {tDesk("copy_diagnostics")}
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              toggleDevtools();
+            }}
+            type="button"
+          >
+            {tDesk("toggle_devtools")}
+          </button>
+        </div>
+        <p className="settings-field-help desktop-app-note">
+          {tDesk("diagnostics_help_pre")}
+          <code>privacy.db</code>
+          {tDesk("diagnostics_help_post")}
+        </p>
+      </section>
 
       {status && (
         <p
           aria-live="polite"
-          className="muted"
+          className="settings-field-help desktop-app-status"
           role="status"
-          style={{ marginTop: 16 }}
         >
           {status}
         </p>
       )}
     </section>
+  );
+}
+
+/** One checkbox setting: the shared settings row, label, then help text. */
+function ToggleRow({
+  checked,
+  disabled,
+  help,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  help: string;
+  label: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label className="settings-checkbox-row">
+      <input
+        checked={checked}
+        className="settings-checkbox"
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        type="checkbox"
+      />
+      <span className="desktop-app-row-text">
+        <span className="desktop-app-row-label">{label}</span>
+        <span className="settings-field-help">{help}</span>
+      </span>
+    </label>
   );
 }

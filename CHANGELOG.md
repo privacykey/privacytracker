@@ -124,6 +124,21 @@ Going forward, changes are recorded here as they land.
 
 ### Fixed
 
+- Screens that were missing their styling now look like the rest of the
+  app. Settings → Desktop app in the desktop app was a run-on paragraph of
+  checkboxes and plain-text buttons. Three Settings dropdowns (App Store
+  storefront, webhook format and frequency) showed as bare text. Failed
+  deployment checks had no status dot, error messages lost their red, and
+  compare mode showed no selected state on app cards. The review queue's
+  profile badge, the "Note deleted" Undo strip, "View diff" on a policy
+  change and several inline links read as plain text. Two dialogs stacked
+  their close button under the title, and long dialogs now scroll inside
+  the window instead of running off it. A blocked task opened from the nav
+  menu no longer appears behind that menu. Accessibility changes on the
+  Changelog page are no longer coloured as if a feature added were bad
+  news, History badges are readable in the dark theme, and keyboard focus
+  now shows on the disclosure buttons that had lost it. "Set up your
+  focus" in Settings no longer leads to a missing page.
 - Backup restore refuses active App Store, Wayback, policy and import work,
   including work started while the backup is uploading. Both backends keep
   the current database intact until those writers finish.

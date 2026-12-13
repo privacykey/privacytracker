@@ -130,9 +130,9 @@ export default function SinceInstallCard({ appId }: { appId: string }) {
         <div style={{ marginTop: 8 }}>
           <button
             aria-expanded={showDetails}
+            className="unset-button"
             onClick={() => setShowDetails((v) => !v)}
             style={{
-              all: "unset",
               cursor: "pointer",
               fontSize: 12,
               color: "var(--accent, #2563eb)",

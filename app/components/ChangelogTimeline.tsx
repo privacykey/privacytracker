@@ -239,28 +239,28 @@ function TriggerPill({
   > = {
     scheduled: {
       bg: "rgba(37, 99, 235, 0.10)",
-      fg: "#1d4ed8",
-      border: "#1d4ed8",
+      fg: "color-mix(in srgb, var(--blue) 80%, var(--text))",
+      border: "color-mix(in srgb, var(--blue) 80%, var(--text))",
       icon: "⏱",
     },
     manual: {
       bg: "rgba(245, 158, 11, 0.14)",
-      fg: "#b45309",
-      border: "#b45309",
+      fg: "color-mix(in srgb, var(--orange) 80%, var(--text))",
+      border: "color-mix(in srgb, var(--orange) 80%, var(--text))",
       icon: "👆",
     },
     import: {
       bg: "rgba(100, 116, 139, 0.14)",
-      fg: "#475569",
-      border: "#475569",
+      fg: "var(--text-2)",
+      border: "var(--text-3)",
       icon: "⬇",
     },
     // Purple palette mirrors the wayback-badge + wayback timeline dot
     // so all three read as the same family.
     wayback: {
       bg: "rgba(124, 58, 237, 0.10)",
-      fg: "#7c3aed",
-      border: "#7c3aed",
+      fg: "var(--wayback-accent)",
+      border: "var(--wayback-accent)",
       icon: "🕰",
     },
     // SAMPLE — dev-only seed data. Same purple register as the
@@ -271,14 +271,14 @@ function TriggerPill({
     // duplicates on a mixed timeline.
     sample: {
       bg: "rgba(168, 85, 247, 0.14)",
-      fg: "#a855f7",
-      border: "#a855f7",
+      fg: "color-mix(in srgb, var(--purple) 80%, var(--text))",
+      border: "color-mix(in srgb, var(--purple) 80%, var(--text))",
       icon: "🧪",
     },
     legacy: {
       bg: "rgba(100, 116, 139, 0.10)",
-      fg: "#64748b",
-      border: "#94a3b8",
+      fg: "var(--text-3)",
+      border: "var(--border-strong)",
       icon: "◼",
     },
   };
@@ -1179,8 +1179,8 @@ function TimelineSnapshotItem({
                 padding: "2px 8px",
                 borderRadius: 999,
                 background: "var(--wayback-badge-bg, rgba(124, 58, 237, 0.12))",
-                color: "var(--wayback-accent, #7c3aed)",
-                border: "1px solid var(--wayback-accent, #7c3aed)",
+                color: "var(--wayback-accent)",
+                border: "1px solid var(--wayback-accent)",
               }}
               title={tCt("wayback_dot_title")}
             >
@@ -1224,8 +1224,9 @@ function TimelineSnapshotItem({
                 padding: "2px 8px",
                 borderRadius: 999,
                 background: "rgba(15, 118, 110, 0.10)",
-                color: "#0f766e",
-                border: "1px solid #0f766e",
+                color: "color-mix(in srgb, var(--teal) 80%, var(--text))",
+                border:
+                  "1px solid color-mix(in srgb, var(--teal) 80%, var(--text))",
               }}
               title={tCt("version_chip_title")}
             >
@@ -1257,8 +1258,9 @@ function TimelineSnapshotItem({
                   padding: "2px 8px",
                   borderRadius: 999,
                   background: "rgba(5, 150, 105, 0.12)",
-                  color: "#047857",
-                  border: "1px solid #047857",
+                  color: "color-mix(in srgb, var(--green) 80%, var(--text))",
+                  border:
+                    "1px solid color-mix(in srgb, var(--green) 80%, var(--text))",
                 }}
                 title={tCt("matches_live_sync_title")}
               >
@@ -1338,6 +1340,7 @@ function TimelineSnapshotItem({
                   <>
                     {" · "}
                     <a
+                      className="link-button-inline"
                       href={snapshot.archive_bridge.wayback_snapshot_url}
                       rel="noopener noreferrer"
                       target="_blank"
@@ -1450,7 +1453,7 @@ function TimelineSnapshotItem({
                           rel="noopener noreferrer"
                           style={{
                             fontSize: 12,
-                            color: "var(--wayback-accent, #7c3aed)",
+                            color: "var(--wayback-accent)",
                             textDecoration: "underline dotted",
                           }}
                           target="_blank"
@@ -1472,6 +1475,7 @@ function TimelineSnapshotItem({
                         {showPolicyPreviewToggle && (
                           <button
                             aria-expanded={isPreviewOpen}
+                            className="unset-button"
                             onClick={() =>
                               togglePreview(
                                 entryKey,
@@ -1479,7 +1483,6 @@ function TimelineSnapshotItem({
                               )
                             }
                             style={{
-                              all: "unset",
                               cursor: "pointer",
                               fontSize: 12,
                               color: "var(--accent, #2563eb)",
@@ -1495,6 +1498,7 @@ function TimelineSnapshotItem({
                         {showPolicyDiffToggle && showDiffToggle && (
                           <button
                             aria-expanded={isDiffOpen}
+                            className="unset-button"
                             onClick={() =>
                               toggleDiff(
                                 entryKey,
@@ -1502,7 +1506,6 @@ function TimelineSnapshotItem({
                               )
                             }
                             style={{
-                              all: "unset",
                               cursor: "pointer",
                               fontSize: 12,
                               color: "var(--accent, #2563eb)",
@@ -1537,7 +1540,7 @@ function TimelineSnapshotItem({
               rel="noopener noreferrer"
               style={{
                 fontSize: 12,
-                color: "var(--wayback-accent, #7c3aed)",
+                color: "var(--wayback-accent)",
                 textDecoration: "underline dotted",
               }}
               target="_blank"
@@ -1652,11 +1655,10 @@ function ReviewTimelineItem({
             </span>
             {coveredIds.map((id, idx) => (
               <button
-                className="review-snapshot-chip"
+                className="review-snapshot-chip unset-button"
                 key={id}
                 onClick={() => onSnapshotClick(id)}
                 style={{
-                  all: "unset",
                   cursor: "pointer",
                   fontSize: 11,
                   fontWeight: 600,

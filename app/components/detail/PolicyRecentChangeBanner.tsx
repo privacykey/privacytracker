@@ -42,7 +42,7 @@ export default function PolicyRecentChangeBanner({
           days: policyDiffAlertDays,
         })}{" "}
         <button
-          className="policy-diff-alert-link"
+          className="policy-diff-alert-link link-button-inline"
           onClick={onViewDiff}
           type="button"
         >

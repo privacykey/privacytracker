@@ -436,9 +436,13 @@ ollama serve`}
             </p>
           </header>
 
-          <label className="settings-field">
+          {/* A div, not a label: the row holds the Refresh button too, and a
+              wrapping label would hand clicks on "Model" to that button. */}
+          <div className="settings-field">
             <div className="settings-field-label-row">
-              <span className="settings-field-label">{tAiModel("label")}</span>
+              <label className="settings-field-label" htmlFor="ai-model-select">
+                {tAiModel("label")}
+              </label>
               <button
                 className="settings-field-refresh"
                 disabled={modelsStatus === "loading" || !canDiscoverModels}
@@ -457,6 +461,7 @@ ollama serve`}
             </div>
             <select
               className="settings-input settings-select"
+              id="ai-model-select"
               onChange={(event) => {
                 const next = event.target.value;
                 if (next === "__custom__") {
@@ -557,7 +562,7 @@ ollama serve`}
                     })()}
               </span>
             )}
-          </label>
+          </div>
 
           {selectedModelPreset === "__custom__" && (
             <label className="settings-field">

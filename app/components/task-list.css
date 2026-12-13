@@ -412,12 +412,10 @@
 .task-gate-modal {
   max-width: 440px;
 }
-.task-gate-modal .modal-card-footer {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
+/* Above the nav task menu's dropdown and phone sheet (z-index 1500). */
+.task-gate-overlay {
+  z-index: 1600;
 }
-
 /* ─────────────────────────────────────────────
  * Mutation-failure alert — rendered by UserTasksMutationAlert inside the
  * dropdown/sheet and the dashboard card when a task POST is rejected

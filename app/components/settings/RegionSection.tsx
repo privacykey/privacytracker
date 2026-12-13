@@ -67,7 +67,7 @@ export default function RegionSection({
           {tRegion("storefront_label")}
         </label>
         <select
-          className="settings-select"
+          className="settings-input settings-select"
           disabled={autoSave.saving}
           id="app-country"
           onChange={(e) => {
@@ -75,7 +75,7 @@ export default function RegionSection({
             setCountry(next);
             void autoSave.save(next);
           }}
-          style={{ minWidth: 220 }}
+          style={{ flex: "1 1 220px", maxWidth: 360, width: "auto" }}
           value={country}
         >
           {COUNTRY_OPTIONS.map((opt) => (

@@ -64,6 +64,7 @@ export default function PolicyScrapeThrottleSection({
       >
         <input
           checked={scrapeThrottleEnabled}
+          className="settings-checkbox"
           disabled={scrapeThrottleAutoSave.saving || scrapeDisabled}
           // Checkbox flips save immediately — discrete intent. Use
           // the latest minutes value (already validated on its own

@@ -1,0 +1,71 @@
+/**
+ * Settings → Desktop app (DesktopAppSection). Renders only inside the
+ * Tauri webview, so the browser visual net never sees it: the layout
+ * leans on the shared settings primitives (.settings-subsection,
+ * .settings-checkbox-row, .settings-field, .btn) and this file only adds
+ * the spacing and inline rows they don't cover.
+ */
+
+.desktop-app-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.desktop-app-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.desktop-app-row-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.desktop-app-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.desktop-app-inline .settings-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 320px;
+}
+
+.desktop-app-inline .desktop-app-number {
+  flex: 0 0 110px;
+}
+
+.desktop-app-mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.desktop-app-note {
+  margin: 12px 0 0;
+}
+
+.desktop-app-status {
+  margin: 20px 0 0;
+}
+
+.desktop-app-theme {
+  align-self: flex-start;
+}
+
+/* The radios are visually hidden inside the pills, so the pill carries the
+   keyboard focus ring the input would otherwise draw. */
+.desktop-app-theme .segmented-toggle-btn:has(input:focus-visible) {
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--blue, #0a84ff) 35%, transparent);
+}
+
+.desktop-app-theme .segmented-toggle-btn:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

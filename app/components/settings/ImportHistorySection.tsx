@@ -542,9 +542,8 @@ export default function ImportHistorySection({
               <div className="import-history-empty">
                 {tImpHistory("empty_filter_lead")}{" "}
                 <button
-                  className="btn btn-link"
+                  className="link-button-inline"
                   onClick={clearItemFilter}
-                  style={{ padding: 0 }}
                   type="button"
                 >
                   {tImpHistory("empty_filter_action")}

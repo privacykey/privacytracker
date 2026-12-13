@@ -139,6 +139,14 @@
   cursor: pointer;
 }
 
+/* `all: unset` drops the global focus ring on these two buttons. */
+.activity-log-header:focus-visible,
+.activity-log-live-toggle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .activity-log-icon {
   flex-shrink: 0;
   width: 18px;
