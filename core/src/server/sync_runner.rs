@@ -42,6 +42,7 @@ use crate::{
         prepare, RandomIds,
     },
 };
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
@@ -254,15 +255,12 @@ struct AppRow {
 
 /// `lookupSyncAppRow`: the row at dequeue time, not the queued copy.
 fn lookup_app_row(cx: &Cx, app_id: &str) -> Result<Option<AppRow>, String> {
-    let rows = super::stats::query(
-        cx.w.conn,
-        "SELECT id, name, url FROM apps WHERE id = ?",
-        &[rusqlite::types::Value::Text(app_id.to_string())],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().next().map(|r| AppRow {
-        url: r["url"].as_str().map(String::from),
-    }))
+    cx.w.conn
+        .prepare_cached("SELECT url FROM apps WHERE id = ?")
+        .map_err(|e| e.to_string())?
+        .query_row([app_id], |r| Ok(AppRow { url: r.get(0)? }))
+        .optional()
+        .map_err(|e| e.to_string())
 }
 
 fn bulk_summary_line(t: &Totals) -> String {

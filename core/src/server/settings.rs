@@ -23,10 +23,8 @@ pub fn set_setting_with(
     key: &str,
     value: &str,
 ) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
-        [key, value],
-    )?;
+    conn.prepare_cached("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)")?
+        .execute([key, value])?;
     Ok(())
 }
 
@@ -38,11 +36,8 @@ pub fn get_setting_with(
     default: &str,
 ) -> rusqlite::Result<String> {
     let value: Option<String> = conn
-        .query_row(
-            "SELECT value FROM app_settings WHERE key = ?",
-            [key],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT value FROM app_settings WHERE key = ?")?
+        .query_row([key], |row| row.get(0))
         .optional()?;
     Ok(value.unwrap_or_else(|| default.to_string()))
 }

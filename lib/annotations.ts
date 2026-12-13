@@ -119,10 +119,8 @@ export function countAppsWithAnnotations(): number {
   return row?.count ?? 0;
 }
 
-export function listAnnotations(appId: string): Annotation[] {
+function sweepExpiredSoftDeletes(): void {
   const cutoff = Date.now() - SOFT_DELETE_WINDOW_MS;
-
-  // Hard-delete any rows past the soft-delete window in the same transaction.
   const sweep = db.transaction(() => {
     db.prepare(
       `DELETE FROM annotations
@@ -135,6 +133,10 @@ export function listAnnotations(appId: string): Annotation[] {
     // Sweep failure is non-fatal — log and continue with the read.
     console.warn("[annotations] sweep failed:", e);
   }
+}
+
+export function listAnnotations(appId: string): Annotation[] {
+  sweepExpiredSoftDeletes();
 
   const rows = db
     .prepare(
@@ -147,6 +149,37 @@ export function listAnnotations(appId: string): Annotation[] {
     .all(appId) as DbRow[];
 
   return rows.map(rowToAnnotation);
+}
+
+/** Batch-load active annotations for many apps with a single soft-delete sweep. */
+export function listAnnotationsByAppIds(
+  appIds: readonly string[]
+): Map<string, Annotation[]> {
+  const out = new Map<string, Annotation[]>();
+  if (appIds.length === 0) {
+    return out;
+  }
+  sweepExpiredSoftDeletes();
+  const CHUNK = 500;
+  for (let i = 0; i < appIds.length; i += CHUNK) {
+    const chunk = appIds.slice(i, i + CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db
+      .prepare(
+        `SELECT id, app_id, content, source, source_name, visibility, tag,
+              created_at, updated_at, deleted_at
+       FROM annotations
+       WHERE deleted_at IS NULL AND app_id IN (${placeholders})
+       ORDER BY created_at DESC`
+      )
+      .all(...chunk) as DbRow[];
+    for (const row of rows) {
+      const list = out.get(row.app_id) ?? [];
+      list.push(rowToAnnotation(row));
+      out.set(row.app_id, list);
+    }
+  }
+  return out;
 }
 
 /** Read a single annotation by id (including soft-deleted rows; callers filter). */

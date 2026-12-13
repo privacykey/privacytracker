@@ -290,6 +290,31 @@ export default function ReviewRecommendationsView({
   })();
   const [step, setStep] = useState<Step>(initialStep);
   const [rows, setRows] = useState<Row[]>(initialRows);
+  const [reviewFilter, setReviewFilter] = useState("");
+  const REVIEW_ROW_CHUNK = 50;
+  const [reviewRowCap, setReviewRowCap] = useState(REVIEW_ROW_CHUNK);
+
+  useEffect(() => {
+    setReviewRowCap(REVIEW_ROW_CHUNK);
+  }, [reviewFilter]);
+
+  const filteredReviewRows = useMemo(() => {
+    const q = reviewFilter.trim().toLowerCase();
+    if (!q) {
+      return rows;
+    }
+    return rows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        (r.developer?.toLowerCase().includes(q) ?? false)
+    );
+  }, [rows, reviewFilter]);
+
+  const visibleReviewRows = useMemo(
+    () => filteredReviewRows.slice(0, reviewRowCap),
+    [filteredReviewRows, reviewRowCap]
+  );
+  const hiddenReviewRows = filteredReviewRows.length - visibleReviewRows.length;
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [selectedEcid, setSelectedEcid] = useState<string | null>(null);
   const [backup, setBackup] = useState<BackupState>({
@@ -1338,8 +1363,35 @@ export default function ReviewRecommendationsView({
                   safeCount: safeQueue.length,
                 })}
           </p>
+          {rows.length > 20 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                marginBottom: 14,
+                flexWrap: "wrap",
+              }}
+            >
+              <input
+                aria-label={tReview("filter_aria")}
+                className="search-input"
+                onChange={(e) => setReviewFilter(e.target.value)}
+                placeholder={tReview("filter_placeholder")}
+                style={{ maxWidth: 320 }}
+                type="search"
+                value={reviewFilter}
+              />
+              <span style={{ fontSize: 12, color: "var(--text-3)" }}>
+                {tReview("showing_rows_count", {
+                  shown: visibleReviewRows.length,
+                  total: filteredReviewRows.length,
+                })}
+              </span>
+            </div>
+          )}
           <div className="review-rec-list">
-            {rows.map((row) => (
+            {visibleReviewRows.map((row) => (
               <article
                 className="review-rec-row review-rec-row-compact"
                 key={row.id}
@@ -1449,6 +1501,19 @@ export default function ReviewRecommendationsView({
               </article>
             ))}
           </div>
+          {hiddenReviewRows > 0 && (
+            <div style={{ marginTop: 12, textAlign: "center" }}>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setReviewRowCap((c) => c + REVIEW_ROW_CHUNK)}
+                type="button"
+              >
+                {tReview("show_more_rows", {
+                  count: Math.min(hiddenReviewRows, REVIEW_ROW_CHUNK),
+                })}
+              </button>
+            </div>
+          )}
           {rows.length > 0 && (
             <div className="review-rec-step-actions">
               <button

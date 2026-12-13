@@ -101,6 +101,10 @@ export function scopeFromRequest(url: string): DeviceScope {
   } catch {
     return { ...SCOPE_ALL };
   }
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed || trimmed === "all") {
+    return { ...SCOPE_ALL };
+  }
   return parseScopeParam(raw, knownDeviceIds()) ?? { ...SCOPE_ALL };
 }
 

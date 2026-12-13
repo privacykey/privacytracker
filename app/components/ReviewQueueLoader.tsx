@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { Audience } from "@/lib/feature-flag-rules";
+import { fetchFocusShared } from "@/lib/focus-client";
 import { useFlagBundle } from "@/lib/use-flag-bundle";
 import { useDeviceScope, withScopeParam } from "./DeviceScopeProvider";
 import LoaderError from "./LoaderError";
@@ -65,9 +66,7 @@ export default function ReviewQueueLoader() {
       fetch(withScopeParam("/api/review-queue", scopeParam))
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null),
-      fetch("/api/focus")
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
+      fetchFocusShared().catch(() => null),
     ]).then(([queue, focus]) => {
       if (!live) {
         return;

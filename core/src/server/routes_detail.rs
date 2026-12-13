@@ -185,28 +185,6 @@ fn nullish_or(v: Value, n: i64) -> Value {
 
 // ── getRecentPolicyChange ────────────────────────────────────────────
 
-const POLICY_VERSION_COLUMNS: &str =
-    "id, app_id, content_hash, first_fetched_at, last_fetched_at, \
-              policy_url, source_final_url, source_title, source_content_type, \
-              source_origin, source_word_count, source_text, \
-              archive_url, archive_submitted_at";
-
-struct PolicyVersion {
-    id: Value,
-    app_id: String,
-    content_hash: Value,
-    first_fetched_at: Value,
-}
-
-fn policy_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<PolicyVersion> {
-    Ok(PolicyVersion {
-        id: column(row, "id")?,
-        app_id: row.get::<_, Option<String>>("app_id")?.unwrap_or_default(),
-        content_hash: column(row, "content_hash")?,
-        first_fetched_at: column(row, "first_fetched_at")?,
-    })
-}
-
 /// Port of `getRecentPolicyChange`. `getCurrentPolicyVersion` is the newest
 /// by `last_fetched_at`; `getPreviousPolicyVersion` is the newest by
 /// `first_fetched_at` with a DIFFERENT hash and an earlier first fetch.
@@ -221,50 +199,51 @@ fn get_recent_policy_change(
     if window_days <= 0 {
         return Ok(None);
     }
-    let current: Option<PolicyVersion> = conn
+    let current: Option<(Value, String, Value, Value)> = conn
         .query_row(
-            &format!(
-                "SELECT {POLICY_VERSION_COLUMNS} FROM privacy_policy_versions \
-                  WHERE app_id = ? ORDER BY last_fetched_at DESC LIMIT 1"
-            ),
+            "SELECT id, app_id, content_hash, first_fetched_at \
+               FROM privacy_policy_versions \
+              WHERE app_id = ? ORDER BY last_fetched_at DESC LIMIT 1",
             [app_id],
-            policy_version,
+            |row| {
+                Ok((
+                    column(row, "id")?,
+                    row.get::<_, Option<String>>("app_id")?.unwrap_or_default(),
+                    column(row, "content_hash")?,
+                    column(row, "first_fetched_at")?,
+                ))
+            },
         )
         .optional()?;
-    let Some(current) = current else {
+    let Some((cur_id, cur_app_id, cur_hash, cur_first)) = current else {
         return Ok(None);
     };
-    let previous: Option<PolicyVersion> = conn
+    let prev_id: Option<Value> = conn
         .query_row(
-            &format!(
-                "SELECT {POLICY_VERSION_COLUMNS} FROM privacy_policy_versions \
-                  WHERE app_id = ? AND content_hash != ? AND first_fetched_at < ? \
-                  ORDER BY first_fetched_at DESC LIMIT 1"
-            ),
+            "SELECT id FROM privacy_policy_versions \
+              WHERE app_id = ? AND content_hash != ? AND first_fetched_at < ? \
+              ORDER BY first_fetched_at DESC LIMIT 1",
             rusqlite::params![
-                current.app_id,
-                to_sql_value(&current.content_hash),
-                to_sql_value(&current.first_fetched_at)
+                cur_app_id,
+                to_sql_value(&cur_hash),
+                to_sql_value(&cur_first)
             ],
-            policy_version,
+            |row| column(row, "id"),
         )
         .optional()?;
-    let Some(previous) = previous else {
+    let Some(prev_id) = prev_id else {
         return Ok(None);
     };
-    // `current.first_fetched_at + windowMs <= Date.now()` → null. A
-    // non-numeric first_fetched_at makes the sum NaN, and `NaN <= x` is
-    // false, so the change is reported.
     let window_ms = window_days as f64 * 24.0 * 60.0 * 60.0 * 1000.0;
-    if let Some(f) = current.first_fetched_at.as_f64() {
+    if let Some(f) = cur_first.as_f64() {
         if f + window_ms <= now_ms() as f64 {
             return Ok(None);
         }
     }
     let mut m = Map::new();
-    m.insert("currentVersionId".into(), current.id);
-    m.insert("previousVersionId".into(), previous.id);
-    m.insert("changedAt".into(), current.first_fetched_at);
+    m.insert("currentVersionId".into(), cur_id);
+    m.insert("previousVersionId".into(), prev_id);
+    m.insert("changedAt".into(), cur_first);
     Ok(Some(Value::Object(m)))
 }
 

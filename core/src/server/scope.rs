@@ -12,6 +12,10 @@ pub(super) struct Scope {
 }
 impl Scope {
     pub fn from_request(conn: &Connection, raw: Option<&str>) -> Self {
+        let trimmed = raw.unwrap_or("").trim_matches(is_js_whitespace);
+        if trimmed.is_empty() || trimmed == "all" {
+            return Self::default();
+        }
         let known = query(conn, "SELECT id FROM devices", &[]).unwrap_or_default();
         Self::parse(
             raw,

@@ -111,10 +111,23 @@ export function UserTasksProvider({
     void fetchTasks();
   }, [fetchTasks, initialTasks]);
 
-  // Background poll. Cleared on unmount.
+  // Background poll (paused while tab is hidden). Cleared on unmount.
   useEffect(() => {
-    const id = window.setInterval(() => void fetchTasks(), POLL_INTERVAL_MS);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchTasks();
+      }
+    }, POLL_INTERVAL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void fetchTasks();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [fetchTasks]);
 
   // Same-tab invalidation — components fire this when they know a mutation
@@ -196,17 +209,30 @@ export function UserTasksProvider({
     return tasks;
   }, [tasks]);
 
-  const value: UserTasksContextValue = {
-    tasks: refinedTasks,
-    candidates,
-    loading,
-    mutationError,
-    ready,
-    startTask,
-    dismissTask,
-    optInTask,
-    refresh: fetchTasks,
-  };
+  const value = useMemo<UserTasksContextValue>(
+    () => ({
+      tasks: refinedTasks,
+      candidates,
+      loading,
+      mutationError,
+      ready,
+      startTask,
+      dismissTask,
+      optInTask,
+      refresh: fetchTasks,
+    }),
+    [
+      refinedTasks,
+      candidates,
+      loading,
+      mutationError,
+      ready,
+      startTask,
+      dismissTask,
+      optInTask,
+      fetchTasks,
+    ]
+  );
 
   return (
     <UserTasksContext.Provider value={value}>

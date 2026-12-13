@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { type AgeBandKey, isValidAgeBand } from "@/lib/age-rating";
 import type { Audience } from "@/lib/feature-flag-rules";
+import { fetchFocusShared } from "@/lib/focus-client";
 import { useFlagBundle, useFlagBundleStatus } from "@/lib/use-flag-bundle";
 import AppGrid, { type AppGridFlagState } from "./AppGrid";
 import { useDeviceScope, withScopeParam } from "./DeviceScopeProvider";
@@ -154,7 +155,7 @@ export default function AppsGridLoader() {
       ),
       json("/api/manual-apps"),
       json("/api/settings"),
-      json("/api/focus"),
+      fetchFocusShared().catch(() => null),
       json("/api/privacy-profile"),
       json("/api/devices"),
     ])

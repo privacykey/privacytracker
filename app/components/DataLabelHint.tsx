@@ -15,10 +15,32 @@ import {
 import { createPortal } from "react-dom";
 import { categoryLabel, severityLabel } from "../../lib/i18n-meta";
 import { useResolvedFlag } from "../../lib/use-flag-bundle";
-import { isRegistered, renderVignette } from "./vignettes/registry";
+import { isRegistered } from "./vignettes/keys";
+import type { VignetteScene } from "./vignettes/registry";
 import VignetteStage from "./vignettes/VignetteStage";
 import "./vignettes/data-label-hint.css";
 import "./vignettes/clean-slate.css";
+
+type RenderVignetteFn = (
+  identifier: string,
+  severity: string
+) => VignetteScene | null;
+
+let cachedRenderVignette: RenderVignetteFn | null = null;
+let registryPromise: Promise<RenderVignetteFn> | null = null;
+
+function loadRenderVignette(): Promise<RenderVignetteFn> {
+  if (cachedRenderVignette) {
+    return Promise.resolve(cachedRenderVignette);
+  }
+  if (!registryPromise) {
+    registryPromise = import("./vignettes/registry").then((m) => {
+      cachedRenderVignette = m.renderVignette;
+      return m.renderVignette;
+    });
+  }
+  return registryPromise;
+}
 
 interface BubblePlacement {
   arrowOffset: number;
@@ -167,13 +189,33 @@ export default function DataLabelHint({
   const tCat = useTranslations("category");
   const tSev = useTranslations("severity");
 
+  const [renderFn, setRenderFn] = useState<RenderVignetteFn | null>(
+    () => cachedRenderVignette
+  );
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  const scene = renderVignette(identifier, severity);
+  // Load the 56-SVG vignette registry lazily on first open so closed
+  // triggers across AppDetailView / PrivacyProfileEditor pay zero bundle cost.
+  useEffect(() => {
+    if (!open || renderFn) {
+      return;
+    }
+    let live = true;
+    void loadRenderVignette().then((fn) => {
+      if (live) {
+        setRenderFn(() => fn);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, renderFn]);
+
   const registered = isRegistered(identifier, severity);
-  const hasVignette = Boolean(scene && registered);
+  const scene = open && renderFn ? renderFn(identifier, severity) : null;
+  const hasVignette = registered;
   const captionKey = `captions.${identifier.toLowerCase()}.${severity.toLowerCase()}`;
 
   const computePlacement = useCallback((): BubblePlacement | null => {

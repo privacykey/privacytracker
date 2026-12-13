@@ -63,17 +63,13 @@ const SEVERITY_ORDER: SeverityId[] = [...PRIVACY_TYPE_DISPLAY_ORDER];
 // ──────────────────────────────────────────────────────────────────────
 
 export function getMatrixData(): MatrixData {
-  const apps = db
+  const rawApps = db
     .prepare(`
-    SELECT a.id, a.name, a.iconUrl, a.developer,
-           (SELECT COUNT(DISTINCT c.identifier)
-              FROM privacy_categories c
-              JOIN privacy_types t ON t.id = c.type_id
-             WHERE t.app_id = a.id) AS categoryCount
+    SELECT a.id, a.name, a.iconUrl, a.developer
     FROM apps a
     ORDER BY a.name COLLATE NOCASE
   `)
-    .all() as MatrixApp[];
+    .all() as Omit<MatrixApp, "categoryCount">[];
 
   // All (app, category, severity) triples. Apps that publish nothing simply
   // contribute no rows here; the UI handles the empty case.
@@ -89,6 +85,7 @@ export function getMatrixData(): MatrixData {
 
   const cells: Record<string, Record<string, SeverityId>> = {};
   const catCounts = new Map<string, Set<string>>();
+  const allCatsByApp = new Map<string, Set<string>>();
   const sevRank: Record<SeverityId, number> = {
     DATA_USED_TO_TRACK_YOU: 3,
     DATA_LINKED_TO_YOU: 2,
@@ -96,6 +93,12 @@ export function getMatrixData(): MatrixData {
   };
 
   for (const { appId, sev, cat } of rows) {
+    let appCats = allCatsByApp.get(appId);
+    if (!appCats) {
+      appCats = new Set();
+      allCatsByApp.set(appId, appCats);
+    }
+    appCats.add(cat);
     if (!SEVERITY_ORDER.includes(sev as SeverityId)) {
       continue;
     }
@@ -111,6 +114,11 @@ export function getMatrixData(): MatrixData {
     }
     catCounts.get(cat)!.add(appId);
   }
+
+  const apps: MatrixApp[] = rawApps.map((a) => ({
+    ...a,
+    categoryCount: allCatsByApp.get(a.id)?.size ?? 0,
+  }));
 
   // Category order: canonical CATEGORY_META order first (so the heatmap
   // y-axis matches the rest of the UI), unknowns appended alphabetically.

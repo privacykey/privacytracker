@@ -4,33 +4,104 @@ use super::{
     scope::Scope,
     stats::{query, text, Result},
 };
-use rusqlite::{types::Value as SqlValue, Connection};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-fn snapshot(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Value>> {
-    query(
-        conn,
-        "SELECT * FROM privacy_types WHERE app_id = ?",
-        &[SqlValue::Text(id.into())],
-    )?
-    .into_iter()
-    .map(|t| {
-        let categories = query(
-            conn,
-            "SELECT * FROM privacy_categories WHERE type_id = ?",
-            &[super::row::to_sql_value(&t["id"])],
-        )?
-        .into_iter()
-        .map(|c| json!({"identifier":c["identifier"],"title":c["title"]}))
-        .collect::<Vec<_>>();
-        Ok(json!({"identifier":t["identifier"],"title":t["title"],"categories":categories}))
-    })
-    .collect()
+fn snapshots_for(
+    conn: &Connection,
+    app_ids: &[String],
+) -> rusqlite::Result<HashMap<String, Vec<Value>>> {
+    let mut types_by_app: HashMap<String, Vec<(String, Value, Value)>> = HashMap::new();
+    let mut type_ids: Vec<String> = Vec::new();
+    for chunk in app_ids.chunks(500) {
+        let sql = format!(
+            "SELECT id, app_id, identifier, title FROM privacy_types WHERE app_id IN ({})",
+            vec!["?"; chunk.len()].join(", ")
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let params: Vec<&dyn rusqlite::ToSql> =
+            chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+        let rows = stmt.query_map(params.as_slice(), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                super::row::column(r, "identifier")?,
+                super::row::column(r, "title")?,
+            ))
+        })?;
+        for row in rows {
+            let (id, app_id, identifier, title) = row?;
+            type_ids.push(id.clone());
+            types_by_app
+                .entry(app_id)
+                .or_default()
+                .push((id, identifier, title));
+        }
+    }
+
+    let mut cats_by_type: HashMap<String, Vec<Value>> = HashMap::new();
+    for chunk in type_ids.chunks(500) {
+        let sql = format!(
+            "SELECT type_id, identifier, title FROM privacy_categories WHERE type_id IN ({})",
+            vec!["?"; chunk.len()].join(", ")
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let params: Vec<&dyn rusqlite::ToSql> =
+            chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+        let rows = stmt.query_map(params.as_slice(), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                super::row::column(r, "identifier")?,
+                super::row::column(r, "title")?,
+            ))
+        })?;
+        for row in rows {
+            let (type_id, identifier, title) = row?;
+            cats_by_type
+                .entry(type_id)
+                .or_default()
+                .push(json!({"identifier": identifier, "title": title}));
+        }
+    }
+
+    let mut out = HashMap::new();
+    for (app_id, types) in types_by_app {
+        let built: Vec<Value> = types
+            .into_iter()
+            .map(|(tid, identifier, title)| {
+                let categories = cats_by_type.remove(&tid).unwrap_or_default();
+                json!({"identifier": identifier, "title": title, "categories": categories})
+            })
+            .collect();
+        out.insert(app_id, built);
+    }
+    Ok(out)
 }
 pub(super) fn groups(conn: &Connection, scope: &Scope) -> Result<Vec<Value>> {
     let rows = query(conn, &format!("SELECT s.*, CASE WHEN t.id IS NULL THEN 0 ELSE 1 END AS candidate_is_tracked, t.priceFormatted AS candidate_price_formatted, t.priceCurrency AS candidate_price_currency, t.hasIap AS candidate_has_iap, a.name AS source_name, a.iconUrl AS source_icon, a.developer AS source_developer, a.priceFormatted AS source_price_formatted, a.priceCurrency AS source_price_currency, a.hasIap AS source_has_iap FROM shortlist_entries s JOIN apps a ON a.id = s.source_app_id LEFT JOIN apps t ON t.id = s.candidate_apple_id{} ORDER BY s.added_at DESC",scope.fragment("WHERE","a.id")), &scope.params())?;
-    let (badges, mismatches) = grid_meta::shortlist_profile_maps(conn)?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut source_ids: Vec<String> = Vec::new();
+    let mut seen_sources = std::collections::HashSet::new();
+    let mut footprint_ids: Vec<String> = Vec::new();
+    let mut seen_fp = std::collections::HashSet::new();
+    for r in &rows {
+        let src = text(&r["source_app_id"]);
+        if seen_sources.insert(src.to_owned()) {
+            source_ids.push(src.to_owned());
+        }
+        if seen_fp.insert(src.to_owned()) {
+            footprint_ids.push(src.to_owned());
+        }
+        let cand = text(&r["candidate_apple_id"]);
+        if !cand.is_empty() && seen_fp.insert(cand.to_owned()) {
+            footprint_ids.push(cand.to_owned());
+        }
+    }
+    let (badges, mismatches) = grid_meta::shortlist_profile_maps_for(conn, Some(&footprint_ids))?;
+    let mut snaps = snapshots_for(conn, &source_ids).unwrap_or_default();
     // Vec, not a JS object: numeric app IDs must retain insertion order.
     let mut groups: Vec<Value> = Vec::new();
     let mut by_app = HashMap::new();
@@ -40,7 +111,7 @@ pub(super) fn groups(conn: &Connection, scope: &Scope) -> Result<Vec<Value>> {
             Some(i) => i,
             None => {
                 let mut source = json!({"id":r["source_app_id"],"name":r["source_name"],"iconUrl":r["source_icon"].as_str().unwrap_or(""),"developer":r["source_developer"].as_str().unwrap_or("")});
-                if let Ok(types) = snapshot(conn, id) {
+                if let Some(types) = snaps.remove(id) {
                     if !types.is_empty() {
                         source["privacyTypes"] = json!(types);
                     }

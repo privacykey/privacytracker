@@ -1,7 +1,7 @@
 //! `detectPrivacyDetailsFlag` and `detectIapFlag`: three-state flags read
 //! from the blob first and the HTML last. Both sit in their own try/catch
 //! in Node, so any throw is `null`.
-use super::js::{at, has_length, js_regex, truthy};
+use super::js::{at_ref, has_length, js_regex, truthy};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -31,7 +31,7 @@ fn patterns() -> &'static Patterns {
 /// Provided" copy, `None` otherwise — or on the one throw: a header
 /// `shelves` that exists but is not an array has no `.some`.
 pub fn detect_privacy_details(html: &str, data: &Value) -> Option<i64> {
-    let shelf_map = at(data, 0)["data"]["shelfMapping"].clone();
+    let shelf_map = &at_ref(data, 0)["data"]["shelfMapping"];
     if has_length(&shelf_map["privacyTypes"]["items"]) {
         return Some(1);
     }
@@ -56,8 +56,8 @@ pub fn detect_privacy_details(html: &str, data: &Value) -> Option<i64> {
 /// information row, the legacy attribute (whose boolean is honoured), and
 /// finally the badge text in the HTML.
 pub fn detect_iap(html: &str, data: &Value) -> Option<i64> {
-    let root = at(data, 0)["data"].clone();
-    if !truthy(&root) {
+    let root = &at_ref(data, 0)["data"];
+    if !truthy(root) {
         return None;
     }
     let iap_shelf = &root["shelfMapping"]["inAppPurchases"];

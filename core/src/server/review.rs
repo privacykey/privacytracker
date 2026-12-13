@@ -90,7 +90,18 @@ pub(super) fn shortlist_entry(r: &Value, badges: &Value) -> Value {
 }
 fn shortlists(conn: &Connection) -> rusqlite::Result<Map<String, Value>> {
     let rows=query(conn,"SELECT s.*, CASE WHEN t.id IS NULL THEN 0 ELSE 1 END AS candidate_is_tracked, t.priceFormatted AS candidate_price_formatted, t.priceCurrency AS candidate_price_currency, t.hasIap AS candidate_has_iap FROM shortlist_entries s JOIN apps a ON a.id = s.source_app_id LEFT JOIN apps t ON t.id = s.candidate_apple_id ORDER BY s.added_at DESC",&[])?;
-    let badges = super::grid_meta::candidate_badges(conn)?;
+    if rows.is_empty() {
+        return Ok(Map::new());
+    }
+    let mut cand_ids: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    for r in &rows {
+        let cid = text(&r["candidate_apple_id"]);
+        if !cid.is_empty() && seen.insert(cid.to_owned()) {
+            cand_ids.push(cid.to_owned());
+        }
+    }
+    let badges = super::grid_meta::candidate_badges_for(conn, Some(&cand_ids))?;
     let mut out = Map::new();
     for r in rows {
         let entry = shortlist_entry(&r, &badges);
@@ -102,7 +113,7 @@ fn shortlists(conn: &Connection) -> rusqlite::Result<Map<String, Value>> {
     }
     Ok(out)
 }
-pub(super) fn annotations(conn: &Connection, id: &str, now: i64) -> rusqlite::Result<Vec<Value>> {
+fn sweep_deleted_annotations(conn: &Connection, now: i64) {
     let sweep = (|| -> rusqlite::Result<()> {
         let tx = conn.unchecked_transaction()?;
         tx.execute(
@@ -114,32 +125,68 @@ pub(super) fn annotations(conn: &Connection, id: &str, now: i64) -> rusqlite::Re
     if let Err(e) = sweep {
         super::diag::log_warn(format!("[annotations] sweep failed: {e}"));
     }
-    Ok(query(conn,"SELECT id, app_id, content, source, source_name, visibility, tag, created_at, updated_at, deleted_at FROM annotations WHERE app_id = ? AND deleted_at IS NULL ORDER BY created_at DESC",&[SqlValue::Text(id.to_owned())])?.into_iter().map(|r|json!({
-"id":r["id"],
-"appId":r["app_id"],
-"content":r["content"],
-"source":r["source"],
-"sourceName":r["source_name"],
-"visibility":r["visibility"],
-"tag":r["tag"],
-"createdAt":r["created_at"],
-"updatedAt":r["updated_at"],
-"deletedAt":r["deleted_at"]})).collect())
+}
+fn annotation_json(r: &Value) -> Value {
+    json!({
+        "id":r["id"],
+        "appId":r["app_id"],
+        "content":r["content"],
+        "source":r["source"],
+        "sourceName":r["source_name"],
+        "visibility":r["visibility"],
+        "tag":r["tag"],
+        "createdAt":r["created_at"],
+        "updatedAt":r["updated_at"],
+        "deletedAt":r["deleted_at"]
+    })
+}
+pub(super) fn annotations(conn: &Connection, id: &str, now: i64) -> rusqlite::Result<Vec<Value>> {
+    sweep_deleted_annotations(conn, now);
+    Ok(query(conn,"SELECT id, app_id, content, source, source_name, visibility, tag, created_at, updated_at, deleted_at FROM annotations WHERE app_id = ? AND deleted_at IS NULL ORDER BY created_at DESC",&[SqlValue::Text(id.to_owned())])?.into_iter().map(|r| annotation_json(&r)).collect())
+}
+fn annotations_for_apps(
+    conn: &Connection,
+    ids: &[String],
+    now: i64,
+) -> rusqlite::Result<std::collections::HashMap<String, Vec<Value>>> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    sweep_deleted_annotations(conn, now);
+    let mut by_app: std::collections::HashMap<String, Vec<Value>> =
+        std::collections::HashMap::new();
+    for chunk in ids.chunks(500) {
+        let sql = format!(
+            "SELECT id, app_id, content, source, source_name, visibility, tag, created_at, updated_at, deleted_at \
+               FROM annotations \
+              WHERE deleted_at IS NULL AND app_id IN ({}) \
+              ORDER BY created_at DESC",
+            vec!["?"; chunk.len()].join(", ")
+        );
+        let params: Vec<SqlValue> = chunk.iter().cloned().map(SqlValue::Text).collect();
+        for r in query(conn, &sql, &params)? {
+            let app_id = text(&r["app_id"]).to_owned();
+            by_app.entry(app_id).or_default().push(annotation_json(&r));
+        }
+    }
+    Ok(by_app)
 }
 fn ecids(conn: &Connection, ids: &[String]) -> rusqlite::Result<Value> {
     if ids.is_empty() {
         return Ok(json!({}));
     }
-    let rows=query(conn,&format!("SELECT ad.app_id AS app_id, d.ecid AS ecid FROM app_devices ad JOIN devices d ON d.id = ad.device_id WHERE ad.app_id IN ({}) AND d.ecid IS NOT NULL AND d.ecid != ''",vec!["?";ids.len()].join(",")),&ids.iter().cloned().map(SqlValue::Text).collect::<Vec<_>>())?;
     let mut out = Map::new();
-    for r in rows {
-        let list = out
-            .entry(text(&r["app_id"]).to_owned())
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .unwrap();
-        if !list.contains(&r["ecid"]) {
-            list.push(r["ecid"].clone());
+    for chunk in ids.chunks(500) {
+        let rows=query(conn,&format!("SELECT ad.app_id AS app_id, d.ecid AS ecid FROM app_devices ad JOIN devices d ON d.id = ad.device_id WHERE ad.app_id IN ({}) AND d.ecid IS NOT NULL AND d.ecid != ''",vec!["?";chunk.len()].join(",")),&chunk.iter().cloned().map(SqlValue::Text).collect::<Vec<_>>())?;
+        for r in rows {
+            let list = out
+                .entry(text(&r["app_id"]).to_owned())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap();
+            if !list.contains(&r["ecid"]) {
+                list.push(r["ecid"].clone());
+            }
         }
     }
     Ok(js_keyed_object(out.into_iter().collect()))
@@ -161,35 +208,53 @@ pub(super) fn queue(conn: &Connection, scope: &Scope, count_only: bool, now: i64
     if count_only {
         return Ok(json!({"reviewableCount":count}));
     }
-    // Use the scoped SQL inside the getAllApps safe boundary. If the scoped
-    // read fails, it degrades to [] rather than silently widening the fleet.
+    // Lightweight projection matching getAllApps ORDER BY a.name ASC without
+    // computing the 3 unused count CTEs across the entire fleet.
     let apps = safe(
-        super::apps::get_all_apps_scoped(conn, scope),
+        query(
+            conn,
+            &format!(
+                "SELECT a.id, a.name, a.developer, a.iconUrl, a.bundleId, a.url \
+                   FROM apps a{} ORDER BY a.name ASC",
+                scope.fragment("WHERE", "a.id")
+            ),
+            &scope.params(),
+        ),
         vec![],
         "getAllApps",
     );
-    let badge_result = (|| -> rusqlite::Result<Value> {
-        let ids = query(conn, "SELECT id FROM apps", &[])?
-            .iter()
-            .map(|a| text(&a["id"]).to_owned())
-            .collect::<Vec<_>>();
-        super::grid_meta::get_profile_badges_by_app(conn, &ids)
-    })();
-    let badges = safe(badge_result, json!({}), "getProfileBadgesByApp");
+    let reviewable_apps: Vec<&Value> = apps
+        .iter()
+        .filter(|a| {
+            let id = text(&a["id"]);
+            user.contains_key(id)
+                || imported
+                    .get(id)
+                    .and_then(Value::as_array)
+                    .is_some_and(|v| !v.is_empty())
+        })
+        .collect();
+    let reviewable_ids: Vec<String> = reviewable_apps
+        .iter()
+        .map(|a| text(&a["id"]).to_owned())
+        .collect();
+    let badges = safe(
+        super::grid_meta::get_profile_badges_by_app(conn, &reviewable_ids),
+        json!({}),
+        "getProfileBadgesByApp",
+    );
     let candidates = safe(shortlists(conn), Map::new(), "shortlist");
-    let mut rows = Vec::new();
-    for a in &apps {
+    let mut notes_by_app = safe(
+        annotations_for_apps(conn, &reviewable_ids, now),
+        std::collections::HashMap::new(),
+        "listAnnotations",
+    );
+    let mut rows = Vec::with_capacity(reviewable_apps.len());
+    for a in &reviewable_apps {
         let id = text(&a["id"]);
         let own = user.get(id).cloned().unwrap_or(Value::Null);
         let imp = imported.get(id).cloned().unwrap_or(json!([]));
-        if own.is_null() && imp.as_array().unwrap().is_empty() {
-            continue;
-        }
-        let notes = safe(
-            annotations(conn, id, now),
-            vec![],
-            &format!("listAnnotations {id}"),
-        );
+        let notes = notes_by_app.remove(id).unwrap_or_default();
         rows.push(json!({
 "id":a["id"],
 "name":a["name"],

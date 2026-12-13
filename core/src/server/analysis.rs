@@ -1,7 +1,7 @@
 //! Dashboard triage, age summary and the entry-level universal changelog.
 use super::{
     scope::Scope,
-    stats::{number, parse_json, query, text, truthy, Result, DAY},
+    stats::{parse_json, query, text, truthy, Result, DAY},
 };
 use crate::jsstr::is_js_whitespace;
 use rusqlite::{types::Value as SqlValue, Connection};
@@ -98,12 +98,6 @@ fn entries(raw: &Value) -> Result<Vec<Value>> {
     }
     Ok(list.clone())
 }
-fn stripped(mut v: Value) -> Value {
-    let m = v.as_object_mut().unwrap();
-    m.shift_remove("changeCount");
-    m.shift_remove("acknowledgedAt");
-    v
-}
 pub(super) fn empty_triage() -> Value {
     json!({
 "changesThisWeek":0,
@@ -120,89 +114,227 @@ pub(super) fn empty_triage() -> Value {
 "totalCategories":0})
 }
 pub(super) fn triage(conn: &Connection, scope: &Scope, now: i64) -> Result<Value> {
-    let rows=query(conn,&format!("SELECT a.id, a.name, a.iconUrl, a.developer, a.lastSynced, a.changeCount, a.changes_acknowledged_at,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id=t.id WHERE t.app_id=a.id) AS categoryCount,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id=t.id WHERE t.app_id=a.id AND t.identifier='DATA_USED_TO_TRACK_YOU') AS trackCount,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id=t.id WHERE t.app_id=a.id AND t.identifier='DATA_LINKED_TO_YOU') AS linkedCount,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id=t.id WHERE t.app_id=a.id AND t.identifier='DATA_NOT_LINKED_TO_YOU') AS unlinkedCount
-      FROM apps a {} ORDER BY a.name ASC",scope.fragment("WHERE","a.id")),&scope.params())?;
-    let apps: Vec<_>=rows.iter().map(|r| {
-        let t=number(&r["trackCount"]);let l=number(&r["linkedCount"]);let u=number(&r["unlinkedCount"]);
-        json!({
-"id":r["id"],
-"name":r["name"],
-"iconUrl":r["iconUrl"],
-"developer":r["developer"],
-"lastSynced":r["lastSynced"],
-"categoryCount":r["categoryCount"],
-"trackCount":r["trackCount"],
-"linkedCount":r["linkedCount"],
-"unlinkedCount":r["unlinkedCount"],
-"riskScore":t*10+l*3+u,
-"riskLevel":if t>=1 {"high"} else if l>=3 {"moderate"} else if l>=1 || u>=1 {"low"} else {"minimal"},
-"changeCount":number(&r["changeCount"]),
-"acknowledgedAt":number(&r["changes_acknowledged_at"])})
-    }).collect();
-    let total_categories: i64 = apps.iter().map(|a| number(&a["categoryCount"])).sum();
-    let high = apps.iter().filter(|a| a["riskLevel"] == "high").count();
-    let moderate = apps.iter().filter(|a| a["riskLevel"] == "moderate").count();
-    let stale_count = apps
-        .iter()
-        .filter(|a| now - number(&a["lastSynced"]) > 30 * DAY)
-        .count();
-    let last = apps
-        .iter()
-        .map(|a| number(&a["lastSynced"]))
-        .max()
-        .unwrap_or(0)
-        .max(0);
-    let mut reviewable = Vec::new();
-    for app in &apps {
-        if number(&app["changeCount"]) <= 0 {
-            continue;
+    struct TriageRow {
+        id: String,
+        name: Value,
+        icon_url: Value,
+        developer: Value,
+        last_synced: i64,
+        category_count: i64,
+        track_count: i64,
+        linked_count: i64,
+        unlinked_count: i64,
+        risk_score: i64,
+        risk_level: &'static str,
+        change_count: i64,
+        acknowledged_at: i64,
+    }
+    impl TriageRow {
+        fn to_base_json(&self) -> Value {
+            json!({
+                "id": self.id,
+                "name": self.name,
+                "iconUrl": self.icon_url,
+                "developer": self.developer,
+                "lastSynced": self.last_synced,
+                "categoryCount": self.category_count,
+                "trackCount": self.track_count,
+                "linkedCount": self.linked_count,
+                "unlinkedCount": self.unlinked_count,
+                "riskScore": self.risk_score,
+                "riskLevel": self.risk_level,
+            })
         }
-        let snapshot=query(conn,"SELECT scraped_at, changes_summary FROM privacy_snapshots WHERE app_id = ? AND changes_detected = 1 AND scraped_at > ? ORDER BY scraped_at DESC LIMIT 1",&[super::row::to_sql_value(&app["id"]),super::row::to_sql_value(&app["acknowledgedAt"])])?;
-        let mut row = app.clone();
+        fn to_reviewable_base_json(&self) -> Value {
+            json!({
+                "id": self.id,
+                "name": self.name,
+                "iconUrl": self.icon_url,
+                "developer": self.developer,
+                "lastSynced": self.last_synced,
+                "categoryCount": self.category_count,
+                "trackCount": self.track_count,
+                "linkedCount": self.linked_count,
+                "unlinkedCount": self.unlinked_count,
+                "riskScore": self.risk_score,
+                "riskLevel": self.risk_level,
+                "changeCount": self.change_count,
+                "acknowledgedAt": self.acknowledged_at,
+            })
+        }
+    }
+
+    let sql = format!(
+        "WITH privacy_counts AS (
+           SELECT
+             t.app_id,
+             COUNT(c.id) AS categoryCount,
+             SUM(CASE WHEN c.id IS NOT NULL AND t.identifier = 'DATA_USED_TO_TRACK_YOU' THEN 1 ELSE 0 END) AS trackCount,
+             SUM(CASE WHEN c.id IS NOT NULL AND t.identifier = 'DATA_LINKED_TO_YOU' THEN 1 ELSE 0 END) AS linkedCount,
+             SUM(CASE WHEN c.id IS NOT NULL AND t.identifier = 'DATA_NOT_LINKED_TO_YOU' THEN 1 ELSE 0 END) AS unlinkedCount
+           FROM privacy_types t
+           LEFT JOIN privacy_categories c ON c.type_id = t.id
+           GROUP BY t.app_id
+         )
+         SELECT a.id, a.name, a.iconUrl, a.developer, a.lastSynced, a.changeCount, a.changes_acknowledged_at,
+           COALESCE(pc.categoryCount, 0) AS categoryCount,
+           COALESCE(pc.trackCount, 0) AS trackCount,
+           COALESCE(pc.linkedCount, 0) AS linkedCount,
+           COALESCE(pc.unlinkedCount, 0) AS unlinkedCount
+         FROM apps a
+         LEFT JOIN privacy_counts pc ON pc.app_id = a.id
+         {} ORDER BY a.name ASC",
+        scope.fragment("WHERE", "a.id")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mapped = stmt.query_map(rusqlite::params_from_iter(scope.params()), |r| {
+        let t = r.get::<_, i64>(8)?;
+        let l = r.get::<_, i64>(9)?;
+        let u = r.get::<_, i64>(10)?;
+        Ok(TriageRow {
+            id: r.get::<_, String>(0)?,
+            name: super::row::column(r, "name")?,
+            icon_url: super::row::column(r, "iconUrl")?,
+            developer: super::row::column(r, "developer")?,
+            last_synced: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
+            change_count: r.get::<_, Option<i64>>(5)?.unwrap_or(0),
+            acknowledged_at: r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+            category_count: r.get::<_, i64>(7)?,
+            track_count: t,
+            linked_count: l,
+            unlinked_count: u,
+            risk_score: t * 10 + l * 3 + u,
+            risk_level: if t >= 1 {
+                "high"
+            } else if l >= 3 {
+                "moderate"
+            } else if l >= 1 || u >= 1 {
+                "low"
+            } else {
+                "minimal"
+            },
+        })
+    })?;
+    let mut apps: Vec<TriageRow> = Vec::new();
+    let mut total_categories: i64 = 0;
+    let mut high: usize = 0;
+    let mut moderate: usize = 0;
+    let mut stale_count: usize = 0;
+    let mut last: i64 = 0;
+    let mut changed_indices: Vec<usize> = Vec::new();
+    let mut higher_indices: Vec<usize> = Vec::new();
+    let mut stale_indices: Vec<usize> = Vec::new();
+
+    for row in mapped {
+        let app = row?;
+        let idx = apps.len();
+        total_categories += app.category_count;
+        if app.risk_level == "high" {
+            high += 1;
+            higher_indices.push(idx);
+        } else if app.risk_level == "moderate" {
+            moderate += 1;
+            higher_indices.push(idx);
+        }
+        if now - app.last_synced > 30 * DAY {
+            stale_count += 1;
+            stale_indices.push(idx);
+        }
+        if app.last_synced > last {
+            last = app.last_synced;
+        }
+        if app.change_count > 0 {
+            changed_indices.push(idx);
+        }
+        apps.push(app);
+    }
+
+    // Batch-fetch the latest unacknowledged change snapshot for all changed apps in one query.
+    let mut latest_snap: std::collections::HashMap<String, (i64, Option<String>)> =
+        std::collections::HashMap::new();
+    if !changed_indices.is_empty() {
+        let snap_sql = format!(
+            "WITH ranked AS (
+               SELECT ps.app_id, ps.scraped_at, ps.changes_summary,
+                 ROW_NUMBER() OVER (PARTITION BY ps.app_id ORDER BY ps.scraped_at DESC) AS rn
+               FROM privacy_snapshots ps
+               JOIN apps a ON a.id = ps.app_id
+               WHERE a.changeCount > 0
+                 AND ps.changes_detected = 1
+                 AND ps.scraped_at > COALESCE(a.changes_acknowledged_at, 0)
+                 {}
+             )
+             SELECT app_id, scraped_at, changes_summary FROM ranked WHERE rn = 1",
+            scope.fragment("AND", "a.id")
+        );
+        let mut sstmt = conn.prepare(&snap_sql)?;
+        let srows = sstmt.query_map(rusqlite::params_from_iter(scope.params()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        for s in srows {
+            let (app_id, scraped_at, summary) = s?;
+            latest_snap.insert(app_id, (scraped_at, summary));
+        }
+    }
+    let mut reviewable_candidates: Vec<(i64, usize)> = changed_indices
+        .iter()
+        .map(|&idx| {
+            let app = &apps[idx];
+            let ts = latest_snap
+                .get(&app.id)
+                .map(|(t, _)| *t)
+                .unwrap_or(app.last_synced);
+            (ts, idx)
+        })
+        .collect();
+    reviewable_candidates.sort_by_key(|(ts, _)| std::cmp::Reverse(*ts));
+    let quiet = reviewable_candidates.is_empty() && stale_count == 0 && !apps.is_empty();
+    reviewable_candidates.truncate(6);
+    let mut reviewable = Vec::with_capacity(reviewable_candidates.len());
+    for (_, idx) in reviewable_candidates {
+        let app = &apps[idx];
+        let mut row = app.to_reviewable_base_json();
         let mut categories = Vec::new();
         let mut top = Some(Value::Null);
-        row["lastChangeAt"] = snapshot
-            .first()
-            .map(|s| s["scraped_at"].clone())
-            .unwrap_or_else(|| app["lastSynced"].clone());
-        if let Some(s) = snapshot.first() {
-            if let Ok(entries) = entries(&s["changes_summary"]) {
-                top = top_change(&entries);
-                for cat in ["privacy-label", "accessibility", "privacy-policy"] {
-                    if entries
-                        .iter()
-                        .any(|e| e["category"].as_str().unwrap_or("privacy-label") == cat)
-                    {
-                        categories.push(cat);
+        if let Some((scraped_at, summary)) = latest_snap.get(&app.id) {
+            row["lastChangeAt"] = json!(*scraped_at);
+            if let Some(s) = summary {
+                let sv = Value::String(s.clone());
+                if let Ok(entries) = entries(&sv) {
+                    top = top_change(&entries);
+                    for cat in ["privacy-label", "accessibility", "privacy-policy"] {
+                        if entries
+                            .iter()
+                            .any(|e| e["category"].as_str().unwrap_or("privacy-label") == cat)
+                        {
+                            categories.push(cat);
+                        }
                     }
                 }
             }
+        } else {
+            row["lastChangeAt"] = json!(app.last_synced);
         }
         set_top(&mut row, top);
         row["categories"] = json!(categories);
         reviewable.push(row);
     }
-    reviewable.sort_by_key(|a| std::cmp::Reverse(number(&a["lastChangeAt"])));
-    let quiet = reviewable.is_empty() && stale_count == 0 && !apps.is_empty();
-    reviewable.truncate(6);
-    let mut higher: Vec<_> = apps
-        .iter()
-        .filter(|a| a["riskLevel"] == "high" || a["riskLevel"] == "moderate")
-        .cloned()
+    higher_indices.sort_by_key(|&i| std::cmp::Reverse(apps[i].risk_score));
+    higher_indices.truncate(6);
+    let higher: Vec<Value> = higher_indices
+        .into_iter()
+        .map(|i| apps[i].to_base_json())
         .collect();
-    higher.sort_by_key(|a| std::cmp::Reverse(number(&a["riskScore"])));
-    higher.truncate(6);
-    let mut stale: Vec<_> = apps
-        .iter()
-        .filter(|a| now - number(&a["lastSynced"]) > 30 * DAY)
-        .cloned()
+    stale_indices.sort_by_key(|&i| apps[i].last_synced);
+    stale_indices.truncate(6);
+    let stale: Vec<Value> = stale_indices
+        .into_iter()
+        .map(|i| apps[i].to_base_json())
         .collect();
-    stale.sort_by_key(|a| number(&a["lastSynced"]));
-    stale.truncate(6);
     let mut params = vec![SqlValue::Integer(now - 7 * DAY)];
     params.extend(scope.params());
     let week=query(conn,&format!("SELECT ps.app_id, ps.scraped_at, ps.changes_summary, a.name, a.iconUrl FROM privacy_snapshots ps JOIN apps a ON a.id=ps.app_id WHERE ps.changes_detected=1 AND ps.scraped_at > ? {} ORDER BY ps.scraped_at DESC LIMIT 8",scope.fragment("AND","a.id")),&params)?;
@@ -231,8 +363,8 @@ pub(super) fn triage(conn: &Connection, scope: &Scope, now: i64) -> Result<Value
 "lastSyncedAt":last,
 "changesThisWeek":changes_week,
 "reviewable":reviewable,
-"higherRisk":higher.into_iter().map(stripped).collect::<Vec<_>>(),
-"stale":stale.into_iter().map(stripped).collect::<Vec<_>>(),
+"higherRisk":higher,
+"stale":stale,
 "recentActivity":activity,
 "quiet":quiet}))
 }

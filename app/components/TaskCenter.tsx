@@ -267,6 +267,8 @@ export function TaskCenterProvider({
   // Settings save) can reuse the same fetch + state-update path. Swallows
   // errors so a flaky network can't throw — callers don't need to handle
   // failure, we just keep the last good status.
+  const schedulerJsonRef = useRef<string>("");
+
   const refreshScheduler = useCallback(async () => {
     try {
       const res = await fetch("/api/sync/status", { cache: "no-store" });
@@ -275,7 +277,11 @@ export function TaskCenterProvider({
       }
       const body = (await res.json()) as SchedulerStatus;
       if (mountedRef.current) {
-        setSchedulerStatus(body);
+        const serialized = JSON.stringify(body);
+        if (serialized !== schedulerJsonRef.current) {
+          schedulerJsonRef.current = serialized;
+          setSchedulerStatus(body);
+        }
       }
     } catch (err) {
       // Network hiccups are expected (e.g. while the dev server reloads).
@@ -284,16 +290,23 @@ export function TaskCenterProvider({
     }
   }, []);
 
-  // Background poll for the sync scheduler so the nav dropdown can surface
-  // an "upcoming sync" row with a live countdown. We poll on mount and every
-  // SCHEDULER_POLL_MS thereafter; the row's countdown ticks off wall-clock
-  // time between polls so we don't need a high-frequency server fetch. The
-  // public refreshScheduler() above covers the "user just changed the
-  // schedule" case where 60 s of staleness would be noticeable.
   useEffect(() => {
     refreshScheduler();
-    const timer = setInterval(refreshScheduler, SCHEDULER_POLL_MS);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        void refreshScheduler();
+      }
+    }, SCHEDULER_POLL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void refreshScheduler();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [refreshScheduler]);
 
   // Surface server-driven bulk runs (wayback / sync / policy) the user's
@@ -669,13 +682,33 @@ export function TaskCenterProvider({
     }
   }, [startTask, finishServerCard, resumeCardsEnabled, t]);
 
+  const activePollInFlightRef = useRef(false);
+
   useEffect(() => {
     if (!pollingEnabled) {
       return;
     }
-    pollActiveTasks();
-    const timer = setInterval(pollActiveTasks, ACTIVE_TASKS_POLL_MS);
-    return () => clearInterval(timer);
+    const runPoll = () => {
+      if (document.hidden || activePollInFlightRef.current) {
+        return;
+      }
+      activePollInFlightRef.current = true;
+      void pollActiveTasks().finally(() => {
+        activePollInFlightRef.current = false;
+      });
+    };
+    runPoll();
+    const timer = setInterval(runPoll, ACTIVE_TASKS_POLL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        runPoll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [pollActiveTasks, pollingEnabled]);
 
   // On unmount, clear any pending timers. (Not normally hit since provider

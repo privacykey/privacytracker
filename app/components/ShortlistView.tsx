@@ -96,6 +96,8 @@ interface ShortlistViewProps {
    * to the generic privacy-labels view.
    */
   initialProfile: PrivacyProfile | null;
+  /** Skip the redundant mount refetch when ShortlistLoader just fetched both endpoints. */
+  skipMountRefresh?: boolean;
 }
 
 /**
@@ -180,6 +182,7 @@ export default function ShortlistView({
   initialGroups,
   initialProfile,
   flags,
+  skipMountRefresh = false,
 }: ShortlistViewProps) {
   // i18n — page title only on this pass. Per-row chrome and group
   // labels stay English; tracked under the broader sweep.
@@ -209,6 +212,15 @@ export default function ShortlistView({
   // edited it in another tab.
   const [profile, setProfile] = useState<PrivacyProfile | null>(initialProfile);
   useEffect(() => {
+    setGroups(initialGroups);
+  }, [initialGroups]);
+  useEffect(() => {
+    setProfile(initialProfile);
+  }, [initialProfile]);
+  useEffect(() => {
+    if (skipMountRefresh) {
+      return;
+    }
     let live = true;
     fetch("/api/privacy-profile")
       .then((r) =>
@@ -226,7 +238,7 @@ export default function ShortlistView({
     return () => {
       live = false;
     };
-  }, []);
+  }, [skipMountRefresh]);
 
   // Pull fresh groups on mount so a print-preview reload picks up new adds.
   // The server-rendered initialGroups are still used for first paint.
@@ -258,8 +270,11 @@ export default function ShortlistView({
     }
   }, []);
   useEffect(() => {
+    if (skipMountRefresh) {
+      return;
+    }
     refresh();
-  }, [refresh]);
+  }, [refresh, skipMountRefresh]);
 
   // ── Live-badge prefetch for untracked entries ──
   // Tracked candidates already arrive with `profileBadge` populated from the

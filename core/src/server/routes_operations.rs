@@ -86,9 +86,28 @@ macro_rules! route {
         }
     };
 }
-route!(tasks, "/api/tasks/active", None);
-route!(wayback, "/api/wayback/import-all", None);
-route!(policy, "/api/policy/sync-all", None);
+pub async fn tasks(State(state): State<AppState>) -> Response {
+    let raw = {
+        let conn = state.db();
+        operations::read_raw_active_tasks(&conn)
+    };
+    // Release the SQLite lock before parsing potentially large bulk-job blobs.
+    uncaught(raw.and_then(operations::active_tasks_from_raw))
+}
+pub async fn wayback(State(state): State<AppState>) -> Response {
+    let raw = {
+        let conn = state.db();
+        operations::read_raw_job(&conn, Job::Wayback)
+    };
+    uncaught(raw.and_then(|r| operations::job_status_from_raw(&r, Job::Wayback)))
+}
+pub async fn policy(State(state): State<AppState>) -> Response {
+    let raw = {
+        let conn = state.db();
+        operations::read_raw_job(&conn, Job::Policy)
+    };
+    uncaught(raw.and_then(|r| operations::job_status_from_raw(&r, Job::Policy)))
+}
 route!(cooldowns, "/api/rate-limit/status", None);
 pub async fn backups(State(state): State<AppState>) -> Response {
     let settings = backup_snapshots::settings(&state.db());

@@ -1,14 +1,18 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
-import { type Annotation, listAnnotations } from "@/lib/annotations";
+import { type Annotation, listAnnotationsByAppIds } from "@/lib/annotations";
+import db from "@/lib/db";
 import { isScopeAll } from "@/lib/device-scope";
-import { getScopedAppIds, scopeFromRequest } from "@/lib/device-scope-server";
+import {
+  getScopedAppIds,
+  scopeFromRequest,
+  scopeSqlClause,
+} from "@/lib/device-scope-server";
 import { getDeviceEcidsForApps } from "@/lib/devices";
 import { getReviewDecisions } from "@/lib/focus-review";
 import type { AppProfileBadge } from "@/lib/privacy-profile";
 import { getProfileBadgesByApp } from "@/lib/privacy-profile-server";
-import { getAllApps } from "@/lib/scraper";
 import { checkRateLimit, rateLimitKeyForRequest } from "@/lib/security";
 import { listShortlistGroups } from "@/lib/shortlist";
 import type { ShortlistEntry } from "@/lib/shortlist-types";
@@ -123,9 +127,37 @@ export async function GET(request: Request) {
     return NextResponse.json({ reviewableCount });
   }
 
-  const apps = safe(() => getAllApps(scope) as any[], [], "getAllApps");
+  const apps = safe(
+    () => {
+      const fragment = scope ? scopeSqlClause(scope, "a") : null;
+      return db
+        .prepare(
+          `SELECT a.id, a.name, a.developer, a.iconUrl, a.bundleId, a.url
+             FROM apps a${fragment ? ` WHERE ${fragment.clause}` : ""}
+            ORDER BY a.name ASC`
+        )
+        .all(...(fragment?.params ?? [])) as Array<{
+        id: string;
+        name: string;
+        developer: string | null;
+        iconUrl: string | null;
+        bundleId: string | null;
+        url: string | null;
+      }>;
+    },
+    [],
+    "getAllApps"
+  );
+
+  const reviewableApps = apps.filter(
+    (app) =>
+      userVerdicts.has(app.id) ||
+      (importedVerdicts.get(app.id)?.length ?? 0) > 0
+  );
+  const reviewableAppIds = reviewableApps.map((a) => a.id);
+
   const profileBadges = safe(
-    () => getProfileBadgesByApp(),
+    () => getProfileBadgesByApp(reviewableAppIds),
     {} as Record<string, AppProfileBadge>,
     "getProfileBadgesByApp"
   );
@@ -138,31 +170,25 @@ export async function GET(request: Request) {
     shortlistsByApp[group.sourceApp.id] = group.entries;
   }
 
-  const rows: ReviewRow[] = [];
-  for (const app of apps) {
-    const own = userVerdicts.get(app.id) ?? null;
-    const imported = importedVerdicts.get(app.id) ?? [];
-    if (!own && imported.length === 0) {
-      continue;
-    }
-    rows.push({
-      id: app.id,
-      name: app.name,
-      developer: app.developer ?? null,
-      iconUrl: app.iconUrl ?? null,
-      bundleId: app.bundleId ?? null,
-      url: app.url ?? null,
-      profileBadge: profileBadges[app.id] ?? null,
-      shortlistCandidates: shortlistsByApp[app.id] ?? [],
-      notes: safe(
-        () => listAnnotations(app.id),
-        [],
-        `listAnnotations ${app.id}`
-      ),
-      userVerdict: own,
-      importedVerdicts: imported,
-    });
-  }
+  const annotationsByApp = safe(
+    () => listAnnotationsByAppIds(reviewableAppIds),
+    new Map<string, Annotation[]>(),
+    "listAnnotations"
+  );
+
+  const rows: ReviewRow[] = reviewableApps.map((app) => ({
+    id: app.id,
+    name: app.name,
+    developer: app.developer ?? null,
+    iconUrl: app.iconUrl ?? null,
+    bundleId: app.bundleId ?? null,
+    url: app.url ?? null,
+    profileBadge: profileBadges[app.id] ?? null,
+    shortlistCandidates: shortlistsByApp[app.id] ?? [],
+    notes: annotationsByApp.get(app.id) ?? [],
+    userVerdict: userVerdicts.get(app.id) ?? null,
+    importedVerdicts: importedVerdicts.get(app.id) ?? [],
+  }));
 
   // Source-device ECIDs for uninstall-queued rows: the wizard warns when
   // the connected device isn't where the app came from. An empty map

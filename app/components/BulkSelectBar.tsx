@@ -159,27 +159,34 @@ export default function BulkSelectBar({
     }
     const { previous } = undo;
     try {
-      // Walk the previous list — per-app POST or DELETE to restore. Only
-      // a restore the server took is reported back to the grid.
-      const restored = await Promise.all(
-        previous.map(async (p) => {
-          const res = p.verdict
-            ? await fetch("/api/verdicts", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  appId: p.appId,
-                  verdict: p.verdict,
-                  clearAcceptance: undo.verdict === "safe",
-                }),
-              })
-            : await fetch(
-                `/api/verdicts?appId=${encodeURIComponent(p.appId)}`,
-                { method: "DELETE" }
-              );
-          return res.ok ? p : null;
-        })
-      );
+      // Walk the previous list in bounded concurrency batches so undoing a
+      // large bulk selection never floods the server with hundreds of
+      // simultaneous requests or trips rate limits.
+      const CONCURRENCY = 8;
+      const restored: Array<(typeof previous)[number] | null> = [];
+      for (let i = 0; i < previous.length; i += CONCURRENCY) {
+        const batch = previous.slice(i, i + CONCURRENCY);
+        const batchResults = await Promise.all(
+          batch.map(async (p) => {
+            const res = p.verdict
+              ? await fetch("/api/verdicts", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    appId: p.appId,
+                    verdict: p.verdict,
+                    clearAcceptance: undo.verdict === "safe",
+                  }),
+                })
+              : await fetch(
+                  `/api/verdicts?appId=${encodeURIComponent(p.appId)}`,
+                  { method: "DELETE" }
+                );
+            return res.ok ? p : null;
+          })
+        );
+        restored.push(...batchResults);
+      }
       onVerdictsChanged(
         Object.fromEntries(
           restored.flatMap((p) => (p ? [[p.appId, p.verdict]] : []))

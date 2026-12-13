@@ -154,6 +154,73 @@ export interface FocusOverviewData {
   replacementCount: number;
 }
 
+interface ReviewBatchState {
+  accepts: Map<string, string>;
+  defers: Map<string, number>;
+  profile: string;
+  userVerdicts: Map<string, string>;
+}
+
+function loadReviewBatch(): ReviewBatchState {
+  let profile = "";
+  const accepts = new Map<string, string>();
+  const defers = new Map<string, number>();
+  const settingsRows = db
+    .prepare(
+      `SELECT key, value FROM app_settings
+       WHERE key = 'privacy_profile'
+          OR (key >= 'review.accept.' AND key < 'review.accept/')
+          OR (key >= 'review.defer.' AND key < 'review.defer/')`
+    )
+    .all() as { key: string; value: string }[];
+  for (const row of settingsRows) {
+    if (row.key === "privacy_profile") {
+      profile = row.value;
+    } else if (row.key.startsWith("review.accept.")) {
+      if (row.value) {
+        accepts.set(row.key.slice("review.accept.".length), row.value);
+      }
+    } else if (row.key.startsWith("review.defer.")) {
+      const n = Number(row.value);
+      if (Number.isSafeInteger(n) && n > 0) {
+        defers.set(row.key.slice("review.defer.".length), n);
+      }
+    }
+  }
+  const userVerdicts = new Map<string, string>();
+  const verdictRows = db
+    .prepare("SELECT app_id, verdict FROM app_verdicts WHERE source = 'user'")
+    .all() as { app_id: string; verdict: string }[];
+  for (const r of verdictRows) {
+    userVerdicts.set(r.app_id, r.verdict);
+  }
+  return { profile, accepts, defers, userVerdicts };
+}
+
+function isAcceptedBatched(
+  appId: string,
+  batch: ReviewBatchState,
+  collections: Map<string, string[]>
+): boolean {
+  if (batch.userVerdicts.get(appId) !== "safe") {
+    return false;
+  }
+  const raw = batch.accepts.get(appId);
+  if (!raw) {
+    return false;
+  }
+  try {
+    const saved = JSON.parse(raw);
+    if (saved.profile !== batch.profile || !Array.isArray(saved.tokens)) {
+      return false;
+    }
+    const baseline = new Set(saved.tokens);
+    return (collections.get(appId) ?? []).every((token) => baseline.has(token));
+  } catch {
+    return false;
+  }
+}
+
 export function getReviewDecisions(
   scope?: DeviceScope,
   now = Date.now()
@@ -173,10 +240,14 @@ export function getReviewDecisions(
     deferredAppIds: [] as string[],
     reopenedAppIds: [] as string[],
   };
-  const collections = acceptedCollections();
+  const batch = loadReviewBatch();
+  const collections =
+    batch.accepts.size > 0
+      ? acceptedCollections()
+      : new Map<string, string[]>();
   for (const { id } of apps) {
-    const accepted = hasAcceptedConcern(id, collections);
-    const until = deferredUntil(id);
+    const accepted = isAcceptedBatched(id, batch, collections);
+    const until = batch.defers.get(id) ?? null;
     if (accepted) {
       result.acceptedAppIds.push(id);
     }
@@ -185,13 +256,9 @@ export function getReviewDecisions(
     }
     if (
       (until && until <= now) ||
-      (get(`review.accept.${id}`) &&
+      (batch.accepts.has(id) &&
         !accepted &&
-        !!db
-          .prepare(
-            "SELECT id FROM app_verdicts WHERE app_id = ? AND source = 'user' AND verdict = 'safe'"
-          )
-          .get(id))
+        batch.userVerdicts.get(id) === "safe")
     ) {
       result.reopenedAppIds.push(id);
     }
@@ -206,37 +273,44 @@ export function getFocusOverview(
 ): FocusOverviewData {
   const fragment = scope ? scopeSqlClause(scope, "a") : null;
   const rows = db
-    .prepare(`SELECT a.id, a.name, a.iconUrl, a.changeCount,
-    (SELECT MAX(scraped_at) FROM privacy_snapshots WHERE app_id = a.id AND changes_detected = 1 AND COALESCE(source, 'live') = 'live') AS changedAt,
-    (SELECT verdict FROM app_verdicts WHERE app_id = a.id AND source = 'user') AS verdict
-    FROM apps a ${fragment ? `WHERE ${fragment.clause}` : ""} ORDER BY a.name, a.id`)
+    .prepare(
+      `SELECT a.id, a.name, a.iconUrl, a.changeCount
+       FROM apps a ${fragment ? `WHERE ${fragment.clause}` : ""} ORDER BY a.name, a.id`
+    )
     .all(...(fragment?.params ?? [])) as Array<{
     id: string;
     name: string;
     iconUrl: string | null;
     changeCount: number;
-    changedAt: number | null;
-    verdict: string | null;
   }>;
   let dueCount = 0;
   let replacementCount = 0;
-  const collections = acceptedCollections();
+  let pendingChanges = 0;
+  const batch = loadReviewBatch();
+  const collections =
+    batch.accepts.size > 0
+      ? acceptedCollections()
+      : new Map<string, string[]>();
   const apps: FocusOverviewApp[] = rows.map((row) => {
-    const remindAt = deferredUntil(row.id);
+    if (row.changeCount > 0) {
+      pendingChanges++;
+    }
+    const remindAt = batch.defers.get(row.id) ?? null;
     if (remindAt && remindAt <= now) {
       dueCount++;
     }
-    if (row.verdict === "replace") {
+    const verdict = batch.userVerdicts.get(row.id) ?? null;
+    if (verdict === "replace") {
       replacementCount++;
     }
     const decision = remindAt
       ? remindAt <= now
         ? "due"
         : "later"
-      : row.verdict === "safe" && hasAcceptedConcern(row.id, collections)
+      : verdict === "safe" && isAcceptedBatched(row.id, batch, collections)
         ? "kept"
-        : row.verdict === "replace" || row.verdict === "uninstall"
-          ? row.verdict
+        : verdict === "replace" || verdict === "uninstall"
+          ? verdict
           : "review";
     return {
       id: row.id,
@@ -256,13 +330,24 @@ export function getFocusOverview(
           ? 2
           : 3;
   apps.sort((a, b) => priority(a) - priority(b));
+  let newChanges: number | null = null;
+  if (since !== undefined) {
+    const row = db
+      .prepare(
+        `SELECT COUNT(DISTINCT ps.app_id) AS c
+         FROM privacy_snapshots ps
+         JOIN apps a ON a.id = ps.app_id
+         WHERE ps.changes_detected = 1
+           AND COALESCE(ps.source, 'live') = 'live'
+           AND ps.scraped_at > ?${fragment ? ` AND ${fragment.clause}` : ""}`
+      )
+      .get(since, ...(fragment?.params ?? [])) as { c: number } | undefined;
+    newChanges = row?.c ?? 0;
+  }
   return {
     apps: apps.slice(0, 8),
-    pendingChanges: rows.filter((a) => a.changeCount > 0).length,
-    newChanges:
-      since === undefined
-        ? null
-        : rows.filter((a) => (a.changedAt ?? 0) > since).length,
+    pendingChanges,
+    newChanges,
     dueCount,
     replacementCount,
   };

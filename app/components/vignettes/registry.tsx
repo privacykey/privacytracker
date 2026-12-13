@@ -53,37 +53,21 @@ import OutputSensitiveSegment from "./clean-slate/OutputSensitiveSegment";
 import OutputUsageContinue from "./clean-slate/OutputUsageContinue";
 import OutputUsageNotLinked from "./clean-slate/OutputUsageNotLinked";
 import OutputUsageRehook from "./clean-slate/OutputUsageRehook";
+import {
+  isRegistered,
+  REGISTERED_CAPTIONS,
+  type VignetteIdentifier,
+  type VignetteSeverity,
+} from "./keys";
 import MotifBrowsingHistory from "./MotifBrowsingHistory";
 import MotifLocation from "./MotifLocation";
 
-/**
- * Apple privacy category identifiers that have a registered vignette.
- * Keep in sync with `CATEGORY_META` from `lib/privacy-meta.ts`.
- */
-export type VignetteIdentifier =
-  | "CONTACT_INFO"
-  | "HEALTH_AND_FITNESS"
-  | "FINANCIAL_INFO"
-  | "LOCATION"
-  | "SENSITIVE_INFO"
-  | "CONTACTS"
-  | "USER_CONTENT"
-  | "BROWSING_HISTORY"
-  | "SEARCH_HISTORY"
-  | "IDENTIFIERS"
-  | "PURCHASES"
-  | "USAGE_DATA"
-  | "DIAGNOSTICS"
-  | "OTHER";
-
-/**
- * Apple severity identifiers — which tier's story plays. Always mirrors
- * `SEVERITY_CONFIG` in `lib/privacy-meta.ts`.
- */
-export type VignetteSeverity =
-  | "DATA_USED_TO_TRACK_YOU"
-  | "DATA_LINKED_TO_YOU"
-  | "DATA_NOT_LINKED_TO_YOU";
+export {
+  isRegistered,
+  REGISTERED_CAPTIONS,
+  type VignetteIdentifier,
+  type VignetteSeverity,
+};
 
 /**
  * One renderable vignette: an optional left-hand capture motif plus the
@@ -234,40 +218,4 @@ export function renderVignette(
     default:
       return null;
   }
-}
-
-/**
- * (identifier, severity) pairs that have a translated caption in
- * `data_label_hint.captions.*` AND a registered vignette. Used by
- * `DataLabelHint` to decide whether to render the trigger. Keep in
- * lockstep with {@link VIGNETTES} and the locale bundle.
- */
-const ALL_SEVERITIES = new Set<VignetteSeverity>([
-  "DATA_USED_TO_TRACK_YOU",
-  "DATA_LINKED_TO_YOU",
-  "DATA_NOT_LINKED_TO_YOU",
-]);
-
-export const REGISTERED_CAPTIONS: Partial<
-  Record<VignetteIdentifier, Set<VignetteSeverity>>
-> = {
-  CONTACT_INFO: ALL_SEVERITIES,
-  HEALTH_AND_FITNESS: ALL_SEVERITIES,
-  FINANCIAL_INFO: ALL_SEVERITIES,
-  LOCATION: ALL_SEVERITIES,
-  SENSITIVE_INFO: ALL_SEVERITIES,
-  CONTACTS: ALL_SEVERITIES,
-  USER_CONTENT: ALL_SEVERITIES,
-  BROWSING_HISTORY: ALL_SEVERITIES,
-  SEARCH_HISTORY: ALL_SEVERITIES,
-  IDENTIFIERS: ALL_SEVERITIES,
-  PURCHASES: ALL_SEVERITIES,
-  USAGE_DATA: ALL_SEVERITIES,
-  DIAGNOSTICS: ALL_SEVERITIES,
-  OTHER: ALL_SEVERITIES,
-};
-
-export function isRegistered(identifier: string, severity: string): boolean {
-  const set = REGISTERED_CAPTIONS[identifier as VignetteIdentifier];
-  return set?.has(severity as VignetteSeverity) ?? false;
 }

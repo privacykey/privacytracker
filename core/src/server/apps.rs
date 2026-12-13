@@ -331,16 +331,19 @@ pub(super) fn get_grouped_privacy_view(
         identifier: Value,
         title: Value,
         app_ids: Vec<String>,
+        seen_apps: std::collections::HashSet<String>,
     }
     struct Group {
         identifier: Value,
         title: Value,
         detail: Value,
         categories: Vec<(String, Category)>,
+        cat_idx: std::collections::HashMap<String, usize>,
     }
 
     // Insertion-ordered, because that is what `Object.values` replays.
     let mut groups: Vec<(String, Group)> = Vec::new();
+    let mut group_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
     let rows = stmt.query_map(rusqlite::params_from_iter(scope.params()), |row| {
         Ok((
@@ -359,9 +362,11 @@ pub(super) fn get_grouped_privacy_view(
     for row in rows {
         let (type_key, type_id, type_title, type_detail, cat_key, cat_id, cat_title, app_id) = row?;
 
-        let gi = match groups.iter().position(|(k, _)| *k == type_key) {
+        let gi = match group_idx.get(&type_key).copied() {
             Some(i) => i,
             None => {
+                let i = groups.len();
+                group_idx.insert(type_key.clone(), i);
                 groups.push((
                     type_key,
                     Group {
@@ -369,31 +374,36 @@ pub(super) fn get_grouped_privacy_view(
                         title: type_title,
                         detail: type_detail,
                         categories: Vec::new(),
+                        cat_idx: std::collections::HashMap::new(),
                     },
                 ));
-                groups.len() - 1
+                i
             }
         };
 
-        let cats = &mut groups[gi].1.categories;
-        let ci = match cats.iter().position(|(k, _)| *k == cat_key) {
+        let group = &mut groups[gi].1;
+        let ci = match group.cat_idx.get(&cat_key).copied() {
             Some(i) => i,
             None => {
-                cats.push((
+                let i = group.categories.len();
+                group.cat_idx.insert(cat_key.clone(), i);
+                group.categories.push((
                     cat_key,
                     Category {
                         identifier: cat_id,
                         title: cat_title,
                         app_ids: Vec::new(),
+                        seen_apps: std::collections::HashSet::new(),
                     },
                 ));
-                cats.len() - 1
+                i
             }
         };
 
         // `Set.add` — a repeat keeps its original position and adds nothing.
-        if !cats[ci].1.app_ids.contains(&app_id) {
-            cats[ci].1.app_ids.push(app_id);
+        let cat = &mut group.categories[ci].1;
+        if cat.seen_apps.insert(app_id.clone()) {
+            cat.app_ids.push(app_id);
         }
     }
 

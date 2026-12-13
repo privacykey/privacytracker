@@ -326,7 +326,7 @@ impl<'a> RunLogger<'a> {
     }
     /// `toJson`.
     pub(super) fn to_json(&self) -> String {
-        Value::Array(self.phases.iter().cloned().map(Value::Object).collect()).to_string()
+        serde_json::to_string(&self.phases).expect("phases serialise")
     }
     /// `phases.some((entry) => entry.phase === phase)`.
     fn logged(&self, phase: &str) -> bool {
@@ -389,13 +389,11 @@ impl RunLogger<'_> {
 
 /// `getPolicyAnalysisRow`.
 pub(super) fn read_row(conn: &Connection, app_id: &str) -> Result<Option<Value>, String> {
-    conn.query_row(
-        "SELECT * FROM privacy_policy_analyses WHERE app_id = ?",
-        [app_id],
-        row_to_json,
-    )
-    .optional()
-    .map_err(|e| e.to_string())
+    conn.prepare_cached("SELECT * FROM privacy_policy_analyses WHERE app_id = ?")
+        .map_err(|e| e.to_string())?
+        .query_row([app_id], row_to_json)
+        .optional()
+        .map_err(|e| e.to_string())
 }
 
 /// `existing?.col ?? null`.
@@ -548,15 +546,10 @@ fn mark_policy_run_start(w: &mut Writer, app_id: &str, now: i64) -> Result<(), S
 
 /// `hasAnyPolicyVersion`.
 fn has_any_policy_version(conn: &Connection, app_id: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 AS present FROM privacy_policy_versions WHERE app_id = ? LIMIT 1",
-        [app_id],
-        |_| Ok(()),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .is_some()
+    conn.prepare_cached("SELECT 1 AS present FROM privacy_policy_versions WHERE app_id = ? LIMIT 1")
+        .ok()
+        .and_then(|mut s| s.query_row([app_id], |_| Ok(())).optional().ok().flatten())
+        .is_some()
 }
 
 /// `upsertPolicyVersion`: the existing row for this text touched, or a new
@@ -572,11 +565,11 @@ pub(super) fn upsert_policy_version(
 ) -> Result<String, String> {
     let existing: Option<String> = w
         .conn
-        .query_row(
+        .prepare_cached(
             "SELECT id FROM privacy_policy_versions WHERE app_id = ? AND content_hash = ?",
-            [app_id, content_hash],
-            |r| r.get(0),
         )
+        .map_err(|e| e.to_string())?
+        .query_row([app_id, content_hash], |r| r.get(0))
         .optional()
         .map_err(|e| e.to_string())?;
     if let Some(id) = existing.filter(|id| !id.is_empty()) {

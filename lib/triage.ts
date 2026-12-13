@@ -139,16 +139,25 @@ export function getTriageData(scope?: DeviceScope): TriageData {
   const rows = db
     .prepare(
       `
+    WITH privacy_counts AS (
+      SELECT
+        t.app_id,
+        COUNT(c.id) AS categoryCount,
+        SUM(CASE WHEN c.id IS NOT NULL AND t.identifier = 'DATA_USED_TO_TRACK_YOU' THEN 1 ELSE 0 END) AS trackCount,
+        SUM(CASE WHEN c.id IS NOT NULL AND t.identifier = 'DATA_LINKED_TO_YOU' THEN 1 ELSE 0 END) AS linkedCount,
+        SUM(CASE WHEN c.id IS NOT NULL AND t.identifier = 'DATA_NOT_LINKED_TO_YOU' THEN 1 ELSE 0 END) AS unlinkedCount
+      FROM privacy_types t
+      LEFT JOIN privacy_categories c ON c.type_id = t.id
+      GROUP BY t.app_id
+    )
     SELECT a.id, a.name, a.iconUrl, a.developer, a.lastSynced,
       a.changeCount, a.changes_acknowledged_at,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id = t.id WHERE t.app_id = a.id) AS categoryCount,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id = t.id
-        WHERE t.app_id = a.id AND t.identifier = 'DATA_USED_TO_TRACK_YOU') AS trackCount,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id = t.id
-        WHERE t.app_id = a.id AND t.identifier = 'DATA_LINKED_TO_YOU') AS linkedCount,
-      (SELECT COUNT(c.id) FROM privacy_categories c JOIN privacy_types t ON c.type_id = t.id
-        WHERE t.app_id = a.id AND t.identifier = 'DATA_NOT_LINKED_TO_YOU') AS unlinkedCount
+      COALESCE(pc.categoryCount, 0) AS categoryCount,
+      COALESCE(pc.trackCount, 0) AS trackCount,
+      COALESCE(pc.linkedCount, 0) AS linkedCount,
+      COALESCE(pc.unlinkedCount, 0) AS unlinkedCount
     FROM apps a
+    LEFT JOIN privacy_counts pc ON pc.app_id = a.id
     ${scopeWhere}
     ORDER BY a.name ASC
     `
@@ -204,45 +213,57 @@ export function getTriageData(scope?: DeviceScope): TriageData {
   );
 
   // ── Reviewable apps: anything with unacknowledged changes ──
-  const reviewable: ReviewableApp[] = [];
-  for (const app of triageApps) {
-    if (app.changeCount <= 0) {
-      continue;
-    }
-
-    const snapshotRow = db
+  const changedApps = triageApps.filter((a) => a.changeCount > 0);
+  const latestSnapByApp = new Map<
+    string,
+    { scraped_at: number; changes_summary: string | null }
+  >();
+  if (changedApps.length > 0) {
+    const snapRows = db
       .prepare(
         `
-        SELECT scraped_at, changes_summary
-        FROM privacy_snapshots
-        WHERE app_id = ? AND changes_detected = 1 AND scraped_at > ?
-        ORDER BY scraped_at DESC
-        LIMIT 1
+        WITH ranked AS (
+          SELECT ps.app_id, ps.scraped_at, ps.changes_summary,
+            ROW_NUMBER() OVER (PARTITION BY ps.app_id ORDER BY ps.scraped_at DESC) AS rn
+          FROM privacy_snapshots ps
+          JOIN apps a ON a.id = ps.app_id
+          WHERE a.changeCount > 0
+            AND ps.changes_detected = 1
+            AND ps.scraped_at > COALESCE(a.changes_acknowledged_at, 0)
+            ${scopeAnd}
+        )
+        SELECT app_id, scraped_at, changes_summary FROM ranked WHERE rn = 1
       `
       )
-      .get(app.id, app.acknowledgedAt) as
-      | { scraped_at: number; changes_summary: string | null }
-      | undefined;
+      .all(...(fragment?.params ?? [])) as Array<{
+      app_id: string;
+      scraped_at: number;
+      changes_summary: string | null;
+    }>;
+    for (const s of snapRows) {
+      latestSnapByApp.set(s.app_id, {
+        scraped_at: s.scraped_at,
+        changes_summary: s.changes_summary,
+      });
+    }
+  }
 
-    let topChange: string | null = null;
-    let lastChangeAt = app.lastSynced;
-    const categorySet = new Set<ReviewableChangeCategory>();
-    if (snapshotRow) {
-      lastChangeAt = snapshotRow.scraped_at;
-      if (snapshotRow.changes_summary) {
+  const reviewable: ReviewableApp[] = changedApps
+    .map((app) => ({
+      app,
+      snap: latestSnapByApp.get(app.id),
+      lastChangeAt: latestSnapByApp.get(app.id)?.scraped_at ?? app.lastSynced,
+    }))
+    .sort((a, b) => b.lastChangeAt - a.lastChangeAt)
+    .slice(0, 6)
+    .map(({ app, snap, lastChangeAt }) => {
+      let topChange: string | null = null;
+      const categorySet = new Set<ReviewableChangeCategory>();
+      if (snap?.changes_summary) {
         try {
-          const parsed = JSON.parse(
-            snapshotRow.changes_summary
-          ) as ChangeEntry[];
+          const parsed = JSON.parse(snap.changes_summary) as ChangeEntry[];
           topChange = pickTopChange(parsed);
           for (const entry of parsed) {
-            // Legacy rows written before the category field existed default
-            // to privacy-label — that's what the diff pipeline produced
-            // exclusively pre-accessibility. Wayback-attempt is filtered
-            // out: those rows never land here anyway (saveSnapshot passes
-            // skipChangeCountBump for wayback imports) but this keeps the
-            // summary honest if some future flow ever bumps changeCount
-            // via a wayback path.
             const raw = entry.category ?? "privacy-label";
             if (
               raw === "privacy-label" ||
@@ -256,28 +277,20 @@ export function getTriageData(scope?: DeviceScope): TriageData {
           topChange = null;
         }
       }
-    }
-
-    // Order the array deterministically (privacy-label first, then
-    // accessibility, then policy) so downstream renderers don't have to
-    // re-sort. A stable order also keeps React keys + memoised copy
-    // generation consistent across renders of the same data.
-    const categories: ReviewableChangeCategory[] = [
-      "privacy-label",
-      "accessibility",
-      "privacy-policy",
-    ].filter((c): c is ReviewableChangeCategory =>
-      categorySet.has(c as ReviewableChangeCategory)
-    );
-
-    reviewable.push({
-      ...app,
-      lastChangeAt,
-      topChange,
-      categories,
+      const categories: ReviewableChangeCategory[] = [
+        "privacy-label",
+        "accessibility",
+        "privacy-policy",
+      ].filter((c): c is ReviewableChangeCategory =>
+        categorySet.has(c as ReviewableChangeCategory)
+      );
+      return {
+        ...app,
+        lastChangeAt,
+        topChange,
+        categories,
+      };
     });
-  }
-  reviewable.sort((a, b) => b.lastChangeAt - a.lastChangeAt);
 
   // ── Higher-risk apps: top by risk score, filtered to anything non-minimal ──
   const higherRisk = triageApps

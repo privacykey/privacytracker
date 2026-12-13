@@ -581,17 +581,40 @@ async function runBulkWaybackImportLoop(
 }
 
 function syncControlStatusFromDisk(state: WaybackBulkState): void {
-  const persisted = readBulkState();
-  if (!persisted || persisted.runId !== state.runId) {
+  const row = db
+    .prepare(
+      `SELECT
+         CASE WHEN json_valid(value) THEN json_extract(value, '$.version') END AS version,
+         CASE WHEN json_valid(value) THEN json_extract(value, '$.runId') END AS runId,
+         CASE WHEN json_valid(value) THEN json_type(value, '$.queue') END AS queueType,
+         CASE WHEN json_valid(value) THEN json_extract(value, '$.status') END AS status,
+         CASE WHEN json_valid(value) THEN json_extract(value, '$.pauseRequestedAt') END AS pauseRequestedAt,
+         CASE WHEN json_valid(value) THEN json_extract(value, '$.cancelRequestedAt') END AS cancelRequestedAt
+       FROM app_settings
+      WHERE key = 'wayback_bulk_state'`
+    )
+    .get() as
+    | {
+        cancelRequestedAt: number | null;
+        pauseRequestedAt: number | null;
+        queueType: string | null;
+        runId: string | null;
+        status: string | null;
+        version: number | null;
+      }
+    | undefined;
+  if (
+    !row ||
+    (row.version !== 1 && row.version !== 2) ||
+    row.queueType !== "array" ||
+    row.runId !== state.runId
+  ) {
     return;
   }
-  if (
-    persisted.status === "pause_requested" ||
-    persisted.status === "cancel_requested"
-  ) {
-    state.status = persisted.status;
-    state.pauseRequestedAt = persisted.pauseRequestedAt;
-    state.cancelRequestedAt = persisted.cancelRequestedAt;
+  if (row.status === "pause_requested" || row.status === "cancel_requested") {
+    state.status = row.status;
+    state.pauseRequestedAt = row.pauseRequestedAt ?? undefined;
+    state.cancelRequestedAt = row.cancelRequestedAt ?? undefined;
   }
 }
 
