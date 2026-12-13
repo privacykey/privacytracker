@@ -200,7 +200,7 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.151",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/json"
     },
