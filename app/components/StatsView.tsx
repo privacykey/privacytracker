@@ -638,15 +638,16 @@ export default function StatsView({
                   })}
               </div>
               <span className="recent-changes-count">
-                {tFilter("count", {
-                  visible: visibleChanges.length,
-                  total: stats.recentChanges.length,
-                })}
-                {hiddenChangesCount > 0 && (
-                  <span className="recent-changes-count-muted">
-                    {tFilter("count_hidden", { count: hiddenChangesCount })}
-                  </span>
-                )}
+                {hiddenChangesCount > 0
+                  ? tFilter("count_with_hidden", {
+                      visible: visibleChanges.length,
+                      total: stats.recentChanges.length,
+                      hidden: hiddenChangesCount,
+                    })
+                  : tFilter("count", {
+                      visible: visibleChanges.length,
+                      total: stats.recentChanges.length,
+                    })}
               </span>
             </div>
           )}
@@ -725,7 +726,14 @@ export default function StatsView({
                           kind === "accessibility" ||
                           kind === "system") &&
                         !isSynthetic
-                      ? `${tStats("n_changes", { count: n.change_summary.length })}${first ? ` · ${first.description}` : ""}`
+                      ? first
+                        ? tNotifSublines("n_changes_with_first", {
+                            count: n.change_summary.length,
+                            first: first.description,
+                          })
+                        : tNotifSublines("n_changes", {
+                            count: n.change_summary.length,
+                          })
                       : (first?.description ??
                         tStats("n_changes", {
                           count: n.change_summary.length,

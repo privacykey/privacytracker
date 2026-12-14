@@ -799,12 +799,18 @@ export default function SettingsView({
     }
   };
 
+  // The server's last known prefs, readable from callbacks that outlive a
+  // render (the debounced save, the bell's update listener below).
+  const savedNotificationPrefsRef = useRef(savedNotificationPrefs);
+  useEffect(() => {
+    savedNotificationPrefsRef.current = savedNotificationPrefs;
+  }, [savedNotificationPrefs]);
+
   /**
-   * Auto-save hook for notification preferences. PUTs the full sanitized
-   * prefs map to `/api/notification-prefs`, so "what's on disk" matches
-   * "what's in the UI". The route writes only the types whose value this
-   * changes (see its `planOverrideWrites`), so sending every key never
-   * disturbs a flag override set elsewhere.
+   * Auto-save hook for notification preferences. PUTs only the types this
+   * page changed since the last known save: the route merges a partial body,
+   * so a type muted meanwhile from the bell's panel is never written back,
+   * even by a save already queued when the bell's change landed.
    *
    * `onSaved` advances the savedNotificationPrefs watermark using the
    * server's resolved response if available, otherwise the payload we
@@ -814,7 +820,17 @@ export default function SettingsView({
   const notificationPrefsAutoSave = useSettingsAutoSave<NotificationPrefs>({
     endpoint: "/api/notification-prefs",
     method: "PUT",
-    buildBody: (value) => ({ prefs: sanitizeNotificationPrefs(value) }),
+    buildBody: (value) => {
+      const clean = sanitizeNotificationPrefs(value);
+      const saved = savedNotificationPrefsRef.current;
+      const changed: NotificationPrefs = {};
+      for (const key of Object.keys(clean) as NotificationTypeKey[]) {
+        if (clean[key] !== saved[key]) {
+          changed[key] = clean[key];
+        }
+      }
+      return { prefs: changed };
+    },
     successMessage: tNotifPrefsCard("toast_saved"),
     taskLabel: tNotifPrefsCard("task_label_saved"),
     onSaved: (value, response) => {
@@ -835,10 +851,6 @@ export default function SettingsView({
   // Take its values for every switch the user hasn't changed here since the
   // last save, so a later save from this page (a single switch, a group's
   // All on / All off, a preset) never writes back a value the bell changed.
-  const savedNotificationPrefsRef = useRef(savedNotificationPrefs);
-  useEffect(() => {
-    savedNotificationPrefsRef.current = savedNotificationPrefs;
-  }, [savedNotificationPrefs]);
   useEffect(() => {
     const onUpdated = (event: Event) => {
       const detail = (event as CustomEvent<NotificationPrefs | undefined>)

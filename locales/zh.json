@@ -1938,7 +1938,7 @@
       "empty_activity": "最近列表中没有活动通知。",
       "empty_switch_back": "切换回“全部”以查看所有类型的记录。",
       "count": "{visible}/{total}",
-      "count_hidden": " · {count} 条已隐藏"
+      "count_with_hidden": "{visible}/{total} · {hidden} 条已隐藏"
     },
     "panels": {
       "most_collected": "收集最多的数据",
@@ -2691,7 +2691,7 @@
   },
   "notification_prefs": {
     "label_changes_label": "应用标签变化",
-    "label_changes_desc": "当追踪的应用在 App Store 添加、移除或更改隐私标签时。",
+    "label_changes_desc": "当追踪的应用在 App Store 添加、移除或更改隐私标签或年龄分级时。",
     "label_changes_example": "例如：\"Instagram 现在收集健康与健身数据（与你关联）。\"",
     "profile_mismatch_label": "隐私档案不一致",
     "profile_mismatch_desc": "当追踪的应用开始以超出你的隐私档案允许的层级收集数据时。",

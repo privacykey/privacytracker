@@ -1938,7 +1938,7 @@
       "empty_activity": "No activity notices in the recent list.",
       "empty_switch_back": "Switch back to All to see every kind of row.",
       "count": "{visible} of {total}",
-      "count_hidden": " · {count} hidden"
+      "count_with_hidden": "{visible} of {total} · {hidden} hidden"
     },
     "panels": {
       "most_collected": "Most Collected Data",
@@ -2691,7 +2691,7 @@
   },
   "notification_prefs": {
     "label_changes_label": "App label changes",
-    "label_changes_desc": "When a tracked app adds, removes, or changes a privacy label on the App Store.",
+    "label_changes_desc": "When a tracked app adds, removes, or changes a privacy label or its age rating on the App Store.",
     "label_changes_example": "e.g. \"Instagram now collects Health & Fitness data (Linked to You).\"",
     "profile_mismatch_label": "Privacy profile mismatches",
     "profile_mismatch_desc": "When a tracked app starts collecting data at a tier beyond what your privacy profile allows.",

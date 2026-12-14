@@ -9433,10 +9433,6 @@ body.review-rec-print-active .review-rec-print a {
   font-size: 11.5px;
   color: var(--text-3);
 }
-.recent-changes-count-muted {
-  color: var(--text-3);
-  opacity: 0.8;
-}
 
 /* Scrollable body. Cap is roughly six rows deep so the panel stays anchored
    to the top of the viewport even on a busy library — users scroll inside
