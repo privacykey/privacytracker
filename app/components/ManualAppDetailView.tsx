@@ -428,6 +428,7 @@ export default function ManualAppDetailView({
             {t.rich("scrape_hint_no_url", {
               editLink: (chunks) => (
                 <Link
+                  className="link-button-inline"
                   href={`/dashboard/manual-apps?editId=${encodeURIComponent(liveApp.id)}`}
                 >
                   {chunks}

@@ -121,6 +121,15 @@ Going forward, changes are recorded here as they land.
   moved to a Rust-owned `import-history-route-cases.json`, and
   `PT_BLESS=1` rewrites all three from the Rust replays
   (docs/WAYBACK_IMPORT.md).
+- Development: upgraded the Tauri 2 stack to 2.13.1 (moving the Linux
+  GTK/WebKitGTK graph to `gtk 0.19` / `glib 0.22.11`, clearing
+  RUSTSEC-2024-0429, and aligning `scripts/verify-updater` with
+  `minisign-verify 0.3.2` and `--app-version` updater signatures), migrated
+  Storybook to `@storybook/nextjs-vite 11.0.5` and updated `ultracite` to
+  `7.12.4` (clearing all remaining npm audit advisories including `elliptic`),
+  and retired the `#382` macOS 27 proc-macro strip workaround now fixed in
+  official Rust ≥ 1.98 (and Homebrew Rust on LLVM ≥ 23). Developer-facing
+  only.
 
 ### Fixed
 
@@ -128,6 +137,26 @@ Going forward, changes are recorded here as they land.
   groups. Selecting a section no longer sends you back to the top first
   or pulls you back after you start scrolling.
 
+- Screens that were missing their styling now look like the rest of the
+  app. Settings → Desktop app in the desktop app was a run-on paragraph of
+  checkboxes and plain-text buttons. Three Settings dropdowns (App Store
+  storefront, webhook format and frequency) showed as bare text. Failed
+  deployment checks had no status dot, error messages lost their red, and
+  compare mode showed no selected state on app cards. The review queue's
+  profile badge, the "Note deleted" Undo strip, "View diff" on a policy
+  change and several inline links read as plain text. Two dialogs stacked
+  their close button under the title, and long dialogs now scroll inside
+  the window instead of running off it. A blocked task opened from the nav
+  menu no longer appears behind that menu, and closing it leaves the menu
+  open with focus back on the task. Links in a note's Preview tab look like
+  links. Accessibility changes on the
+  Changelog page are no longer coloured as if a feature added were bad
+  news, History badges are readable in the dark theme, and keyboard focus
+  now shows on the disclosure buttons that had lost it. The nav task
+  count, active accessibility filter and declared accessibility ticks stay
+  readable in high contrast, and the activity log's troubleshooting title
+  is readable in the dark theme. "Set up your
+  focus" in Settings no longer leads to a missing page.
 - Backup restore refuses active App Store, Wayback, policy and import work,
   including work started while the backup is uploading. Both backends keep
   the current database intact until those writers finish.

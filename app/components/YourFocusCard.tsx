@@ -194,10 +194,12 @@ export default function YourFocusCard() {
         id="focus"
       >
         <h2 className="settings-section-title">{t("title")}</h2>
-        <p className="your-focus-card__unset-subtext">{t("unset_subtext")}</p>
+        <p className="settings-section-subtitle your-focus-card__unset-subtext">
+          {t("unset_subtext")}
+        </p>
         <Link
           className="btn btn-primary your-focus-card__setup-cta"
-          href="/onboard/welcome"
+          href="/welcome"
         >
           {t("unset_cta")}
         </Link>

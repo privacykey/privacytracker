@@ -307,6 +307,10 @@
   background: color-mix(in srgb, var(--orange) 6%, var(--surface));
   border-color: color-mix(in srgb, var(--orange) 45%, var(--border));
 }
+.scrape-row.error {
+  background: color-mix(in srgb, var(--red) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+}
 
 /* =========================================================================
    Policy run panel (two-phase progress screen in OnboardWizard step 5)

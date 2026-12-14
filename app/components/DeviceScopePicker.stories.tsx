@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { DeviceScope } from "@/lib/device-scope";
 import { SCOPE_ALL } from "@/lib/device-scope";
 import DeviceScopePicker from "./DeviceScopePicker";

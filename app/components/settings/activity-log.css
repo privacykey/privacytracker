@@ -56,7 +56,7 @@
 }
 
 .activity-log-live-toggle:focus-visible {
-  outline: 2px solid var(--accent, #2563eb);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -139,6 +139,13 @@
   cursor: pointer;
 }
 
+/* `all: unset` drops the global focus ring on the header button. */
+.activity-log-header:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .activity-log-icon {
   flex-shrink: 0;
   width: 18px;
@@ -212,8 +219,8 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-1);
-  background: var(--severity-red-bg, rgba(220, 38, 38, 0.05));
-  border: 1px solid var(--severity-red, rgba(220, 38, 38, 0.35));
+  background: var(--red-dim);
+  border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
   border-radius: 8px;
 }
 
@@ -221,7 +228,7 @@
   margin-bottom: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--severity-red-fg, #b91c1c);
+  color: var(--red);
   letter-spacing: 0.01em;
 }
 

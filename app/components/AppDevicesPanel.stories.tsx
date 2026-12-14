@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import AppDevicesPanel from "./AppDevicesPanel";
 
 const meta: Meta<typeof AppDevicesPanel> = {

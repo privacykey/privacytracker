@@ -1348,7 +1348,7 @@ function ReviewCard({
             <RiskPill app={app} />
             {badge && (
               <span
-                className={`profile-badge profile-badge-${badge.tone} profile-badge-md`}
+                className={`app-card-profile-badge match-${badge.tone}`}
                 title={badgeDescription ?? undefined}
               >
                 {badgeLabel}

@@ -80,6 +80,25 @@
   --border-1: var(--border);
   --border-2: var(--border);
 
+  /* Live aliases for names stylesheets and inline styles were written
+     against but no theme ever declared. A var() with no fallback naming
+     an undeclared property is invalid at computed-value time, so these
+     rules silently did nothing: transparent error dots, white compare
+     badges on no fill, a see-through edit toolbar. Aliasing here (as
+     --surface-1 does) fixes every call site and follows each theme.
+     Keep new code on the real tokens: --blue, --red, --orange, --bg-2,
+     --text, --text-2, --font. */
+  --accent: var(--blue);
+  --danger: var(--red);
+  --warning: var(--orange);
+  --bg-1: var(--bg-2);
+  --text-1: var(--text);
+  --text-secondary: var(--text-2);
+  --font-sans: var(--font);
+  /* Archive (Wayback) rows: badge text, borders and the timeline dot.
+     Mixed toward --text so the label clears 4.5:1 in either theme. */
+  --wayback-accent: color-mix(in srgb, var(--purple) 80%, var(--text));
+
   /* Text
      - --text   : primary (AAA vs. --bg)
      - --text-2 : secondary / supporting copy, still ≥4.5:1 on --bg and --bg-2
@@ -2585,8 +2604,8 @@ html[data-theme-override="high-contrast"] .nav {
 }
 
 .a11y-feature-row.is-declared .a11y-feature-status {
-  color: #fff;
-  background: var(--accent, #0a84ff);
+  color: var(--accent-text, #fff);
+  background: var(--blue-fill);
 }
 
 .a11y-feature-body {
@@ -3713,7 +3732,7 @@ html[data-theme-override="high-contrast"] .nav {
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.18);
 }
 
-.timeline-card-wayback {
+.timeline-card.timeline-card-wayback {
   background: var(--wayback-card-bg, rgba(124, 58, 237, 0.04));
   border-color: var(--wayback-accent, #7c3aed);
 }
@@ -3767,8 +3786,18 @@ html[data-theme-override="high-contrast"] .nav {
 }
 /* Failed privacy-policy rescrapes: same warning tone as the AI Policy panel
    error strip so the two views read as one story. */
-.timeline-change-icon.policy-error {
+.timeline-change-icon.policy-error,
+.timeline-change-icon.wayback-failed {
   color: var(--orange, #c85c27);
+}
+/* Accessibility rows (/changelog) are not inverted like privacy rows: a
+   feature added is good news. Same pair as the change chart's
+   accessibility bands (AppChangeTimeline COLORS). */
+.timeline-change-icon.added.accessibility {
+  color: var(--cyan);
+}
+.timeline-change-icon.removed.accessibility {
+  color: color-mix(in srgb, #5e5ce6 70%, var(--text));
 }
 
 /* ─────────────────────────────────────────────────────
@@ -4642,6 +4671,20 @@ html[data-theme-override="high-contrast"] .nav {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
   border-radius: 2px;
+}
+
+/* A button stripped back to its text (disclosure toggles, chips styled
+   inline). `all: unset` also removes the focus ring, and as an inline
+   style it beat every stylesheet rule, so the reset lives here where the
+   ring can be put back. */
+.unset-button {
+  all: unset;
+  cursor: pointer;
+}
+.unset-button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Info variant — used for multiline tips + instructions. Wraps block-level
@@ -6037,6 +6080,14 @@ html[data-theme-override="high-contrast"] .nav {
   background: var(--surface-active);
 }
 .candidate-row.chosen {
+  background: var(--blue-dim);
+}
+/* Already in the library: tint plus a left rule beside the "Tracked" pill. */
+.candidate-row.tracked {
+  background: color-mix(in srgb, var(--green) 6%, transparent);
+  box-shadow: inset 3px 0 0 var(--green);
+}
+.candidate-row.tracked.chosen {
   background: var(--blue-dim);
 }
 
@@ -8409,7 +8460,7 @@ body.review-rec-print-active .review-rec-print a {
   color: var(--accent-text, #fff);
   text-align: center;
   pointer-events: none;
-  background: var(--accent);
+  background: var(--blue-fill);
   border-radius: var(--r-full);
   box-shadow: var(--shadow-md, 0 2px 6px rgba(0, 0, 0, 0.25));
 }
@@ -8476,7 +8527,7 @@ body.review-rec-print-active .review-rec-print a {
   font-size: 10px;
   font-weight: 700;
   color: var(--accent-text, #fff);
-  background: var(--accent);
+  background: var(--blue-fill);
   border-radius: var(--r-full);
 }
 .compare-dock-chip-icon {
@@ -8618,6 +8669,79 @@ body.review-rec-print-active .review-rec-print a {
   gap: 10px;
   justify-content: flex-end;
   margin-top: 24px;
+}
+
+/* Keep every dialog inside the viewport: long confirmations (restore
+   previews, reset, enlarged text, landscape phones) scroll inside the
+   card instead of pushing the title and buttons off screen. Zero
+   specificity, so a card with its own scroll layout (.live-text-modal,
+   .bg-wizard-card) keeps it. */
+:where(.modal-card) {
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Header / body / footer vocabulary for dialogs with a close button
+   (TaskGateModal, Step2DiffConfirmModal). */
+.modal-card-header {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.modal-card-header h2 {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.modal-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px 0 0;
+  font-size: 15px;
+  color: var(--text-2);
+  cursor: pointer;
+  border-radius: var(--r-full);
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+.modal-close:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+.modal-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.modal-card-body {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.modal-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+/* A prerequisite's name can make a button label long; let it wrap
+   rather than overflow the card. */
+.modal-card-footer .btn {
+  white-space: normal;
 }
 
 .help-shell {
@@ -8856,7 +8980,8 @@ body.review-rec-print-active .review-rec-print a {
   .modal-card {
     padding: 22px 18px;
   }
-  .modal-actions {
+  .modal-actions,
+  .modal-card-footer {
     flex-direction: column-reverse;
   }
   .help-card {
@@ -10951,6 +11076,13 @@ body.review-rec-print-active .review-rec-print a {
   margin-top: 18px;
 }
 
+/* Side-by-side fields: the grid or flex gap spaces them, so the stacked
+   margin above would push every field after the first out of line. */
+.settings-field-grid > .settings-field + .settings-field,
+.settings-field-inline > .settings-field + .settings-field {
+  margin-top: 0;
+}
+
 .settings-field-label {
   font-size: 13px;
   font-weight: 700;
@@ -10960,6 +11092,21 @@ body.review-rec-print-active .review-rec-print a {
 .settings-field-help {
   font-size: 12px;
   line-height: 1.5;
+  color: var(--text-3);
+}
+
+/* A settings row with its label and help on one side and an action on
+   the other; wraps under each other when narrow. */
+.settings-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Secondary copy. Scoped variants (manual-app detail) refine it. */
+.muted {
   color: var(--text-3);
 }
 
@@ -11033,6 +11180,17 @@ body.review-rec-print-active .review-rec-print a {
   color: var(--text-2);
 }
 
+/* The help card used as a <details> disclosure (AI summaries, Own model). */
+.settings-help-summary {
+  cursor: pointer;
+  user-select: none;
+}
+.settings-help-summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
 .settings-checkbox-row {
   display: flex;
   gap: 12px;
@@ -11085,6 +11243,10 @@ body.review-rec-print-active .review-rec-print a {
 .settings-checkbox:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+/* High contrast fills checked boxes yellow, so the tick turns black. */
+html[data-theme-override="high-contrast"] .settings-checkbox:checked {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-6.5'/></svg>");
 }
 
 .settings-code-block {
@@ -12325,8 +12487,14 @@ body.review-rec-print-active .review-rec-print a {
   color: var(--red);
 }
 
-.cancel-confirm-modal .modal-actions {
+.cancel-confirm-modal .modal-actions,
+.rate-limit-pause-modal .modal-actions {
   flex-wrap: wrap;
+}
+/* Three actions, one with a long label ("Summarise privacy policies →"):
+   let labels wrap instead of overrunning the card. */
+.rate-limit-pause-modal .modal-actions .btn {
+  white-space: normal;
 }
 
 /* Stacked layout for the cancel modal on narrow screens */
@@ -12780,14 +12948,23 @@ body.review-rec-print-active .review-rec-print a {
   border-radius: var(--r-xl);
 }
 @media (prefers-color-scheme: light) {
-  html:not([data-theme-override]) .change-review-panel {
+  html:not([data-theme-override])
+    .change-review-panel:not(.change-review-panel-snoozed) {
     background: rgba(245, 158, 11, 0.07);
     border-color: rgba(217, 119, 6, 0.3);
   }
 }
-html[data-theme-override="light"] .change-review-panel {
+html[data-theme-override="light"]
+  .change-review-panel:not(.change-review-panel-snoozed) {
   background: rgba(245, 158, 11, 0.07);
   border-color: rgba(217, 119, 6, 0.3);
+}
+/* Changes the user has snoozed: same panel, quieter chrome, so it no
+   longer reads as a fresh alert. */
+.change-review-panel-snoozed {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  box-shadow: none;
 }
 
 .change-review-header {
@@ -15050,14 +15227,14 @@ html[data-theme-override="light"] .risk-filter-tab-unknown.active {
 }
 
 .access-filter-tab.active {
-  color: #fff;
-  background: var(--accent, #0a84ff);
-  border-color: var(--accent, #0a84ff);
+  color: var(--accent-text, #fff);
+  background: var(--blue-fill);
+  border-color: var(--blue-fill);
 }
 
 .access-filter-tab.active .access-filter-tab-count {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-text, #fff);
+  background: color-mix(in srgb, var(--accent-text, #fff) 22%, transparent);
 }
 
 .access-filter-tab-dot {
@@ -16430,6 +16607,19 @@ html[data-theme-override="light"] .risk-filter-tab-unknown.active {
   color: var(--text);
 }
 
+/* "← Back to settings" above a standalone settings sub-page
+   (/dashboard/settings/import-history). Same look as .priv-back-link. */
+.page-header-back {
+  display: inline-block;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--text-2);
+  transition: color 120ms ease;
+}
+.page-header-back:hover {
+  color: var(--text);
+}
+
 .priv-page-hero {
   margin-bottom: 48px;
 }
@@ -17184,6 +17374,21 @@ html[data-theme-override="light"] .risk-filter-tab-unknown.active {
   text-underline-offset: 2px;
 }
 
+/* Bulleted lists on the legal-layout pages (/help/focus). The global
+   reset zeroes list padding, which pushed the markers into the gutter. */
+.legal-bullets {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 1.25em;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.legal-bullets strong {
+  color: var(--text);
+}
+
 .legal-dep-list {
   display: grid;
   gap: 14px;
@@ -17323,6 +17528,15 @@ html[data-theme-override="light"] .risk-filter-tab-unknown.active {
   font-size: 13px;
   color: var(--text-3);
   text-align: center;
+}
+
+/* "Try with sample data" under the welcome actions. */
+.welcome-tertiary {
+  margin-top: 16px;
+  text-align: center;
+}
+.welcome-tertiary .welcome-link {
+  font-size: 14px;
 }
 
 .welcome-link {
@@ -21331,6 +21545,19 @@ html[data-theme-override="light"]
   border-color: var(--yellow);
 }
 
+/* Age-rating toggle (guardian focus): "Above age band" is the warning
+   bucket and carries the red tint; "Within" stays neutral. */
+.segmented-toggle-btn[data-age="within"] .segmented-toggle-btn-dot {
+  background: var(--text-3);
+}
+.segmented-toggle-btn[data-age="above"] .segmented-toggle-btn-dot {
+  background: var(--red);
+}
+.segmented-toggle-btn[data-age="above"].is-active {
+  background: color-mix(in srgb, var(--red) 18%, transparent);
+  border-color: var(--red);
+}
+
 .compare-shortlist-cta {
   display: inline-flex;
   gap: 6px;
@@ -21430,6 +21657,12 @@ html[data-theme-override="light"]
 }
 .compare-mode-btn.is-active:hover:not(:disabled) {
   background: color-mix(in srgb, var(--blue, #0a84ff) 26%, transparent);
+}
+/* Review queue toggle in the same toolbar: pressed while the queue is open. */
+.review-queue-mode-toggle.is-active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--blue, #0a84ff) 18%, transparent);
+  border-color: var(--blue, #0a84ff);
 }
 
 /* Section divider used in the "Both" compare mode between the privacy grid
@@ -24377,16 +24610,19 @@ html[data-theme-override="light"]
   opacity: 0.7;
 }
 
-.annotation-card__content a {
+.annotation-card__content a,
+.annotations-composer-preview a {
   color: var(--blue, #0a84ff);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
-.annotation-card__content a:hover {
+.annotation-card__content a:hover,
+.annotations-composer-preview a:hover {
   text-decoration-thickness: 2px;
 }
-.annotation-card__content a:focus-visible {
+.annotation-card__content a:focus-visible,
+.annotations-composer-preview a:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--blue, #0a84ff) 50%, transparent);
   outline-offset: 2px;
   border-radius: 2px;
@@ -25186,6 +25422,39 @@ html[data-theme-override="light"]
   color: var(--text-3);
 }
 
+/* Approaching (1,800) and past (2,000) the soft limit. The glyph keeps
+   the state readable without the colour. */
+.annotation-card__char-counter.is-warning {
+  color: var(--orange);
+}
+.annotation-card__char-counter.is-over {
+  font-weight: 700;
+  color: var(--red);
+}
+.annotation-card__char-counter.is-over::before {
+  content: "⚠ " / "";
+}
+.annotation-card__saved {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--green);
+}
+
+/* Markdown images are never loaded in notes; the renderer swaps each for
+   its alt text. Mark it so it doesn't read as part of the sentence. */
+.annotation-image-placeholder {
+  display: inline-block;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: 4px;
+}
+.annotation-image-placeholder::before {
+  content: "🖼 " / "";
+}
+
 @media (max-width: 480px) {
   /* On phones the toolbar can wrap to a second row inside the
      header strip — the textarea stays the focus, toolbar follows. */
@@ -25285,11 +25554,34 @@ html[data-theme-override="light"]
   border-radius: 8px;
 }
 
-/* Undo toast spans both columns at the bottom of the body — pin
-   it across the full grid so it doesn't squash the right column or
-   leave the left column's sticky compose pane covering it. */
-.annotations-sidebar__body--split .annotations-sidebar__undo-toast {
+/* Undo strip shown for a few seconds after a note is deleted. It renders
+   inside the body, which is a two-column grid while composing, so it spans
+   every column and lets the grid gap stand in for its top margin there. */
+.annotations-sidebar__undo-toast {
+  display: flex;
+  flex-wrap: wrap;
   grid-column: 1 / -1;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 10px 14px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+.annotations-sidebar__body--composing-split > .annotations-sidebar__undo-toast {
+  margin-top: 0;
+}
+.annotations-sidebar__undo-btn {
+  font-weight: 600;
+}
+.annotations-sidebar__undo-counter {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
 }
 
 /* ── Markdown editing toolbar (above the textarea) ──
@@ -25859,7 +26151,8 @@ html[data-a11y-scale="large"]
   .kbd-help-scrim,
   .kbd-sequence-indicator,
   .nonlocal-banner,
-  .task-list-sheet-overlay
+  .task-list-sheet-overlay,
+  .task-gate-overlay
 ) {
   zoom: 1.15;
 }
@@ -25869,7 +26162,8 @@ html[data-a11y-scale="x-large"]
     .kbd-help-scrim,
     .kbd-sequence-indicator,
     .nonlocal-banner,
-    .task-list-sheet-overlay
+    .task-list-sheet-overlay,
+    .task-gate-overlay
   ) {
   zoom: 1.3;
 }
@@ -25919,6 +26213,8 @@ html[data-theme-override="high-contrast"] {
      .btn-primary override below). */
   --blue-fill: #ffff00;
   --blue-fill-hover: #ffff66;
+  /* Label on --blue-fill badges (compare A/B slots), white elsewhere. */
+  --accent-text: #000000;
   --on-severity-fill: #000000;
   --red: #ff5a4d;
   --red-dim: rgba(255, 90, 77, 0.12);
@@ -26045,9 +26341,14 @@ html[data-a11y-solid="on"] .nav,
 html[data-a11y-solid="on"] .a11y-quick-popover,
 html[data-a11y-solid="on"] .a11y-quick-trigger,
 html[data-a11y-solid="on"] .nav-drawer,
-html[data-a11y-solid="on"] .task-center-popover,
-html[data-a11y-solid="on"] .keyboard-shortcuts-dialog,
-html[data-a11y-solid="on"] .about-modal,
+html[data-a11y-solid="on"] .task-center-panel,
+html[data-a11y-solid="on"] .kbd-help-scrim,
+html[data-a11y-solid="on"] .kbd-help-card,
+html[data-a11y-solid="on"] .about-card,
+html[data-a11y-solid="on"] .notif-dropdown,
+html[data-a11y-solid="on"] .device-scope-popover,
+html[data-a11y-solid="on"] .task-list-dropdown,
+html[data-a11y-solid="on"] .site-info-hint-anchor,
 html[data-a11y-solid="on"] .kbd-hint-anchor {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -27201,14 +27502,14 @@ html[data-theme-override="high-contrast"] .a11y-quick-trigger-dot {
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
 }
-.date-format-picker .settings-field-status {
+.settings-field-status {
   margin: 6px 0 0;
   font-size: 12px;
 }
-.date-format-picker .settings-field-status-ok {
+.settings-field-status-ok {
   color: var(--green, #2e7d32);
 }
-.date-format-picker .settings-field-status-err {
+.settings-field-status-err {
   color: var(--red, #b42318);
 }
 
@@ -27512,44 +27813,31 @@ html[data-theme-override="high-contrast"] .a11y-quick-trigger-dot {
 
   /* Hide every interactive element that doesn't carry information on paper. */
   nav,
-  .site-nav,
   .nav,
-  .nav-bar,
   .footer,
-  .site-footer,
-  .footer-info-hint,
+  .site-info-hint-anchor,
+  .kbd-hint-anchor,
   .a11y-quick-popover,
-  .a11y-quick-footer-toggle,
-  .keyboard-hint,
-  .keyboard-hint-toggle,
+  .a11y-quick-trigger,
   .toast,
   .settings-autosave-toast,
   .device-connect-toast,
-  .modal,
   .modal-overlay,
   .annotations-sidebar__undo-toast,
   .annotations-sidebar__toggle,
+  .annotations-sidebar__composer-slot,
   .annotation-card__delete,
-  .annotation-card__editor,
   .annotation-card__visibility,
-  .annotation-card__tag-select,
-  .annotations-sidebar__new-form,
+  .annotation-card__tag-chip-select,
   .task-center-trigger,
-  .task-center-popover,
-  .notifications-trigger,
-  .notifications-popover,
+  .task-center-panel,
+  .notif-dropdown,
   .dev-options-flag-panel,
   .your-focus-card__actions,
   .btn,
   button,
-  .compare-mode-bar,
-  .home-action-strip,
-  .home-grid-actions,
   [data-tour] /* coachmark spotlight markers — irrelevant on paper */,
-  .focus-strip__chips button,
-  .resync-button,
-  .delete-button,
-  .sync-all-button {
+  .resync-button {
     display: none !important;
   }
 

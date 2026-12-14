@@ -1,4 +1,4 @@
-import type { Decorator } from "@storybook/nextjs";
+import type { Decorator } from "@storybook/nextjs-vite";
 import { useGlobals } from "storybook/preview-api";
 
 type ThemeValue = "system" | "light" | "dark" | "high-contrast";
@@ -9,7 +9,7 @@ type ThemeValue = "system" | "light" | "dark" | "high-contrast";
  * Uses `useGlobals()` (allowed inside decorators) so the decorator
  * actually re-renders when the user flips the toolbar — reading
  * `context.globals.theme` alone doesn't subscribe to changes in
- * Storybook 10, which is why the previous version got stuck on the
+ * Storybook 10+, which is why the previous version got stuck on the
  * first selection.
  *
  * Applies the attribute synchronously during render rather than via

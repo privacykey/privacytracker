@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import WelcomeSplash from "./WelcomeSplash";
 
 const meta: Meta<typeof WelcomeSplash> = {

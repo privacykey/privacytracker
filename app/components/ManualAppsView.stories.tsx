@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ManualApp, ManualAppSourceMeta } from "../../lib/manual-apps";
 import ManualAppsView from "./ManualAppsView";
 

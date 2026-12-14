@@ -1317,7 +1317,10 @@ export default function ReviewRecommendationsView({
             {tGate("body_after_audience")}
           </p>
           <p>
-            <Link href="/dashboard/settings/you#focus">
+            <Link
+              className="link-button-inline"
+              href="/dashboard/settings/you#focus"
+            >
               {tGate("switch_link")}
             </Link>{" "}
             {tGate("switch_suffix")}

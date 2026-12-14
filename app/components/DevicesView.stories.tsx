@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import DevicesView, { type DeviceListEntry } from "./DevicesView";
 
 const NOW = Date.now();

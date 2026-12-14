@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState } from "react";
 import type { PrivacyProfile } from "../../lib/privacy-profile";
 import PrivacyProfileEditor from "./PrivacyProfileEditor";

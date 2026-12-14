@@ -233,7 +233,10 @@ export function FocusOverview({
             {beyondPreview > 0 && (
               <p className="focus-overview-changed-more">
                 {t("more_changed", { count: beyondPreview })}{" "}
-                <Link href={withScopeParam("/dashboard/apps", scopeParam)}>
+                <Link
+                  className="link-button-inline"
+                  href={withScopeParam("/dashboard/apps", scopeParam)}
+                >
                   {t("more_changed_link")}
                 </Link>
               </p>
