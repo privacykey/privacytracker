@@ -1936,7 +1936,9 @@
       "activity_title": "显示导入、恢复的后台任务，以及解析器或 AI 警告。",
       "empty_app_updates": "最近列表中没有应用更新。",
       "empty_activity": "最近列表中没有活动通知。",
-      "empty_switch_back": "切换回“全部”以查看所有类型的记录。"
+      "empty_switch_back": "切换回“全部”以查看所有类型的记录。",
+      "count": "{visible}/{total}",
+      "count_hidden": " · {count} 条已隐藏"
     },
     "panels": {
       "most_collected": "收集最多的数据",
@@ -1965,7 +1967,7 @@
     "empty_no_changes": "自首次扫描以来没有标签变化。",
     "empty_no_changes_sub": "下次同步后，新的标签变化会显示在这里。",
     "empty_no_a11y_changes": "最近的更新中没有无障碍标签的变化。",
-    "empty_no_privacy_changes": "最近的更新中没有隐私标签的变化。",
+    "empty_no_privacy_changes": "最近列表中没有隐私变更。",
     "empty_no_apps_evaluated": "尚未评估任何应用。",
     "yesterday": "昨天",
     "today": "今天",
@@ -2732,6 +2734,7 @@
     "mute_settings_link": "全部通知设置 →",
     "kinds": {
       "version_update": "应用更新",
+      "age_rating": "年龄分级",
       "privacy_labels": "隐私标签",
       "privacy_policy": "隐私政策",
       "accessibility": "无障碍",

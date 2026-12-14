@@ -638,11 +638,13 @@ export default function StatsView({
                   })}
               </div>
               <span className="recent-changes-count">
-                {visibleChanges.length} of {stats.recentChanges.length}
+                {tFilter("count", {
+                  visible: visibleChanges.length,
+                  total: stats.recentChanges.length,
+                })}
                 {hiddenChangesCount > 0 && (
                   <span className="recent-changes-count-muted">
-                    {" "}
-                    · {hiddenChangesCount} hidden
+                    {tFilter("count_hidden", { count: hiddenChangesCount })}
                   </span>
                 )}
               </span>
@@ -716,9 +718,18 @@ export default function StatsView({
                         })
                       : (first?.description ??
                         tNotifSublines("version_update_default"))
-                    : isSynthetic && first?.description
-                      ? first.description
-                      : `${tStats("n_changes", { count: n.change_summary.length })}${first ? ` · ${first.description}` : ""}`;
+                    : // Same rule as the bell: label diffs are counted;
+                      // a policy event, a profile mismatch, a rating
+                      // change or a system notice is one sentence.
+                      (kind === "privacy_labels" ||
+                          kind === "accessibility" ||
+                          kind === "system") &&
+                        !isSynthetic
+                      ? `${tStats("n_changes", { count: n.change_summary.length })}${first ? ` · ${first.description}` : ""}`
+                      : (first?.description ??
+                        tStats("n_changes", {
+                          count: n.change_summary.length,
+                        }));
                 return (
                   <Link
                     className={`recent-change-row recent-change-group-${group}`}

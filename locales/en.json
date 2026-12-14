@@ -1936,7 +1936,9 @@
       "activity_title": "Show imports, resumed background jobs and parser or AI warnings.",
       "empty_app_updates": "No app updates in the recent list.",
       "empty_activity": "No activity notices in the recent list.",
-      "empty_switch_back": "Switch back to All to see every kind of row."
+      "empty_switch_back": "Switch back to All to see every kind of row.",
+      "count": "{visible} of {total}",
+      "count_hidden": " · {count} hidden"
     },
     "panels": {
       "most_collected": "Most Collected Data",
@@ -1965,7 +1967,7 @@
     "empty_no_changes": "No label changes since your first scan.",
     "empty_no_changes_sub": "New label changes will appear here after your next sync.",
     "empty_no_a11y_changes": "No accessibility label changes in the recent feed.",
-    "empty_no_privacy_changes": "No privacy label changes in the recent feed.",
+    "empty_no_privacy_changes": "No privacy changes in the recent feed.",
     "empty_no_apps_evaluated": "No apps evaluated yet.",
     "yesterday": "Yesterday",
     "today": "Today",
@@ -2732,6 +2734,7 @@
     "mute_settings_link": "All notification settings →",
     "kinds": {
       "version_update": "App update",
+      "age_rating": "Age rating",
       "privacy_labels": "Privacy labels",
       "privacy_policy": "Privacy policy",
       "accessibility": "Accessibility",

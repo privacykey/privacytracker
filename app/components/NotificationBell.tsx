@@ -339,6 +339,20 @@ export default function NotificationBell({
   );
   const effectiveGroupFilter =
     groupFilter !== "all" && groupCounts[groupFilter] > 0 ? groupFilter : "all";
+  // Opening the bell marks every row read, so a filter left over from the
+  // last visit would hide new rows the user never sees. Start each visit on
+  // "all", and drop a filter whose group has emptied rather than letting it
+  // spring back when that group returns.
+  useEffect(() => {
+    if (!open) {
+      setGroupFilter("all");
+    }
+  }, [open]);
+  useEffect(() => {
+    if (groupFilter !== "all" && groupCounts[groupFilter] === 0) {
+      setGroupFilter("all");
+    }
+  }, [groupFilter, groupCounts]);
   const listedNotifs = useMemo(
     () =>
       effectiveGroupFilter === "all"

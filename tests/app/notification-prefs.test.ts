@@ -309,3 +309,29 @@ test("notification presets are complete and round-trip through the matcher", () 
     null
   );
 });
+
+test("an age-rating-only row is its own kind, grouped with app updates", () => {
+  const rating = describeNotificationKind([
+    {
+      type: "modified",
+      category: "age-rating",
+    },
+  ]);
+  assert.equal(rating, "age_rating");
+  assert.equal(notificationKindGroup(rating), "app_updates");
+  // Its switch is unchanged: the rating rides on the label diff.
+  assert.equal(
+    classifyNotificationType([
+      { type: "modified", category: "age-rating" } as never,
+    ]),
+    "labelChanges"
+  );
+  // A row that also changes a privacy label is still a privacy change.
+  assert.equal(
+    describeNotificationKind([
+      { type: "added", category: "privacy-label" },
+      { type: "modified", category: "age-rating" },
+    ]),
+    "privacy_labels"
+  );
+});

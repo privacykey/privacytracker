@@ -10193,6 +10193,10 @@ body.review-rec-print-active .review-rec-print a {
   top: calc(100% + 8px);
   right: 0;
   z-index: 200;
+  /* A column whose list and Mute panel shrink and scroll, so the header,
+     group filter and footer stay reachable on a short screen. */
+  display: flex;
+  flex-direction: column;
   /* Clamp to the viewport so the dropdown never overflows on narrow
      phones. 340px desktop, minus a 16px gutter on either side on mobile. */
   width: min(340px, calc(100vw - 32px));
@@ -10240,6 +10244,7 @@ body.review-rec-print-active .review-rec-print a {
 
 .notif-dropdown-header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px 12px;
@@ -10270,7 +10275,10 @@ body.review-rec-print-active .review-rec-print a {
 /* Inline per-type switches: the same preference Settings → Notifications
    writes, reachable without leaving the page that is nagging you. */
 .notif-mute-panel {
+  flex: 0 1 auto;
+  min-height: 0;
   padding: 10px 16px 12px;
+  overflow-y: auto;
   background: color-mix(in srgb, var(--text) 3%, transparent);
   border-bottom: 1px solid var(--popover-border);
 }
@@ -10315,6 +10323,7 @@ body.review-rec-print-active .review-rec-print a {
    Activity. Rendered only when the list spans more than one group. */
 .notif-group-filter {
   display: flex;
+  flex-shrink: 0;
   flex-wrap: wrap;
   gap: 4px;
   padding: 8px 16px;
@@ -10384,13 +10393,16 @@ body.review-rec-print-active .review-rec-print a {
   color: var(--orange);
   background: color-mix(in srgb, var(--orange) 14%, transparent);
 }
-.notif-kind-version_update {
+.notif-kind-version_update,
+.notif-kind-age_rating {
   color: var(--text-2);
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .notif-list {
+  flex: 1 1 auto;
+  min-height: 0;
   max-height: 380px;
   overflow-y: auto;
 }
@@ -10506,6 +10518,7 @@ body.review-rec-print-active .review-rec-print a {
    row exists — nudges them toward the settings section without yelling
    about it. */
 .notif-dropdown-footer {
+  flex-shrink: 0;
   padding: 10px 16px;
   font-size: 12px;
   color: var(--text-3);

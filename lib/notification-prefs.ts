@@ -288,6 +288,7 @@ export function classifyNotificationType(
  */
 export type NotificationKind =
   | "version_update"
+  | "age_rating"
   | "privacy_labels"
   | "privacy_policy"
   | "accessibility"
@@ -339,6 +340,11 @@ export function describeNotificationKind(
   }
   if (entries.every((e) => e?.category === "accessibility")) {
     return "accessibility";
+  }
+  // An App Store age-rating change rides on the same diff as label changes
+  // but says nothing about privacy, so a rating-only row is its own kind.
+  if (entries.every((e) => e?.category === "age-rating")) {
+    return "age_rating";
   }
   return "privacy_labels";
 }
@@ -433,6 +439,10 @@ const KIND_GROUP: Record<NotificationKind, NotificationGroup> = {
   accessibility: "privacy",
   profile_mismatch: "privacy",
   version_update: "app_updates",
+  // A store-listing change like a new version, not a privacy change. Its
+  // switch is still `labelChanges` (`classifyNotificationType`), because
+  // the rating rides on the label diff; only its grouping differs.
+  age_rating: "app_updates",
   import: "activity",
   unmatched: "activity",
   ai_timeout: "activity",

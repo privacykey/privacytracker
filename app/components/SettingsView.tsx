@@ -831,6 +831,40 @@ export default function SettingsView({
     },
   });
 
+  // The bell's Mute panel saves prefs on its own and announces the result.
+  // Take its values for every switch the user hasn't changed here since the
+  // last save, so a later save from this page (a single switch, a group's
+  // All on / All off, a preset) never writes back a value the bell changed.
+  const savedNotificationPrefsRef = useRef(savedNotificationPrefs);
+  useEffect(() => {
+    savedNotificationPrefsRef.current = savedNotificationPrefs;
+  }, [savedNotificationPrefs]);
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<NotificationPrefs | undefined>)
+        .detail;
+      if (!detail || typeof detail !== "object") {
+        return;
+      }
+      const incoming = resolveNotificationPrefs(detail);
+      const previousSaved = savedNotificationPrefsRef.current;
+      setNotificationPrefs((local) => {
+        const next = { ...local };
+        for (const key of Object.keys(incoming) as NotificationTypeKey[]) {
+          if (local[key] === previousSaved[key]) {
+            next[key] = incoming[key];
+          }
+        }
+        return next;
+      });
+      savedNotificationPrefsRef.current = incoming;
+      setSavedNotificationPrefs(incoming);
+    };
+    window.addEventListener("notification-prefs:updated", onUpdated);
+    return () =>
+      window.removeEventListener("notification-prefs:updated", onUpdated);
+  }, []);
+
   /**
    * Debounce window for notification-pref checkbox flips. Multiple
    * toggles within 400 ms collapse into a single PUT — the user

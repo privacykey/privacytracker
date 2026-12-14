@@ -231,5 +231,16 @@ browserFlow(
     await filter.getByRole("button", { name: /Privacy changes/ }).click();
     await expect(dropdown.locator(".notif-item")).toHaveCount(1);
     await expect(dropdown.locator(".notif-kind")).toHaveText(/Privacy labels$/);
+
+    // Each visit starts on All: opening marks every row read, so a filter
+    // kept from last time would hide rows the user never saw.
+    await page.locator(".notif-bell-btn").click();
+    await expect(dropdown).toBeHidden();
+    await page.locator(".notif-bell-btn").click();
+    await expect(dropdown.locator(".notif-item")).toHaveCount(2);
+    await expect(filter.getByRole("button", { name: /^All/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
   }
 );
