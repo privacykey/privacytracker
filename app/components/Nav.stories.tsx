@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Nav from "./Nav";
 import { TaskCenterProvider } from "./TaskCenter";
 import { UserTasksProvider } from "./UserTasksProvider";

@@ -121,6 +121,15 @@ Going forward, changes are recorded here as they land.
   moved to a Rust-owned `import-history-route-cases.json`, and
   `PT_BLESS=1` rewrites all three from the Rust replays
   (docs/WAYBACK_IMPORT.md).
+- Development: upgraded the Tauri 2 stack to 2.13.1 (moving the Linux
+  GTK/WebKitGTK graph to `gtk 0.19` / `glib 0.22.11`, clearing
+  RUSTSEC-2024-0429, and aligning `scripts/verify-updater` with
+  `minisign-verify 0.3.2` and `--app-version` updater signatures), migrated
+  Storybook to `@storybook/nextjs-vite 11.0.5` and updated `ultracite` to
+  `7.12.4` (clearing all remaining npm audit advisories including `elliptic`),
+  and retired the `#382` macOS 27 proc-macro strip workaround now fixed in
+  official Rust ≥ 1.98 (and Homebrew Rust on LLVM ≥ 23). Developer-facing
+  only.
 
 ### Fixed
 

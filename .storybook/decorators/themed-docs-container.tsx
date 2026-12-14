@@ -58,7 +58,7 @@ function applyThemeAttribute(theme: string): void {
  * Without a custom docs container the Theme and Locale toolbars are
  * no-ops on those pages.
  *
- * Storybook 10 forbids `useGlobals()` outside decorators and story
+ * Storybook 10+ forbids `useGlobals()` outside decorators and story
  * functions, so the container subscribes to global changes via the
  * docs context's channel (Storybook fires `globalsUpdated` on every
  * toolbar flip). Initial values are parsed from the URL.

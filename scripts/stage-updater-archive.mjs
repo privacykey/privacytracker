@@ -110,6 +110,8 @@ try {
       ),
       "signer",
       "sign",
+      "--app-version",
+      metadata.version,
       archive,
     ],
     { stdio: "inherit", env: { ...process.env, CI: "true" } }

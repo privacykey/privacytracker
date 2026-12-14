@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import AuditBundleExport from "./AuditBundleExport";
 
 const meta: Meta<typeof AuditBundleExport> = {

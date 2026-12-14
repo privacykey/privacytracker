@@ -3,7 +3,7 @@ name = "privacytracker-core"
 version = "0.0.0"
 description = "privacytracker Rust core — the SQLite schema/migration contract (Phase 1) and the read-only HTTP API (Phase 2), ported from the Node server."
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.85"
 publish = false
 
 # Deliberately NOT a workspace member and NOT a workspace root. src-tauri/

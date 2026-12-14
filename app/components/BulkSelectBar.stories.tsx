@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { VerdictValue } from "../../lib/verdict-types";
 import BulkSelectBar from "./BulkSelectBar";
 

@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { FlagKey, FlagValue } from "../../lib/feature-flag-rules";
 import FocusFlagMatrix from "./FocusFlagMatrix";
 

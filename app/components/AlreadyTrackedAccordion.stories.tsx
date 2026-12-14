@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import AlreadyTrackedAccordion from "./AlreadyTrackedAccordion";
 
 const SAMPLE_ENTRIES = [
