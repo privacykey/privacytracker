@@ -232,6 +232,13 @@ function sectionOffset(el: HTMLElement) {
   return Number.parseFloat(style.scrollMarginTop) * scale;
 }
 
+function atPageEnd() {
+  return (
+    window.scrollY + window.innerHeight >=
+    document.documentElement.scrollHeight - 1
+  );
+}
+
 // Deep links and Back can select a link outside the visible list. Move
 // only the list, and leave its position alone if the link is already in view.
 function revealLink(nav: HTMLElement, id: string) {
@@ -318,6 +325,15 @@ export default function SettingsSidebar({
   const [activeId, setActiveId] = useState<string | null>(null);
   const sidebar = useRef<HTMLElement>(null);
 
+  // Follow the current section in the horizontal strip. On desktop the
+  // reader can scroll the list independently of the page.
+  useLayoutEffect(() => {
+    const nav = sidebar.current?.querySelector("nav");
+    if (activeId && nav && nav.scrollWidth > nav.clientWidth) {
+      revealLink(nav, activeId);
+    }
+  }, [activeId]);
+
   // The sticky column stops at the bottom of the grid, above the page
   // padding and footer. The footer can wrap or be hidden by feature flags.
   useLayoutEffect(() => {
@@ -373,13 +389,16 @@ export default function SettingsSidebar({
       }
       let next: string | null = null;
       let offset: number | null = null;
+      // Short final cards cannot reach the top margin. At the end of a
+      // scrollable page, select the last section that actually rendered.
+      const atEnd = window.scrollY > 0 && atPageEnd();
       for (const id of ids) {
         const el = document.getElementById(id);
         if (!el) {
           continue;
         }
         offset ??= sectionOffset(el);
-        if (!next || el.getBoundingClientRect().top <= offset + 1) {
+        if (atEnd || !next || el.getBoundingClientRect().top <= offset + 1) {
           next = id;
         }
       }
@@ -423,10 +442,7 @@ export default function SettingsSidebar({
       }
       const margin = sectionOffset(el);
       const top = el.getBoundingClientRect().top;
-      const atEnd =
-        window.scrollY + window.innerHeight >=
-        document.documentElement.scrollHeight - 1;
-      if (top < margin - 1 || (top > margin + 1 && !atEnd)) {
+      if (top < margin - 1 || (top > margin + 1 && !atPageEnd())) {
         el.scrollIntoView({ behavior: "instant", block: "start" });
       }
       alignedY = window.scrollY;

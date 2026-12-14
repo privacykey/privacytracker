@@ -226,12 +226,16 @@ browserFlow(
 
     // The short sync group used to push the whole column above the nav.
     await sidebar.locator('a[href="#sync-status"]').click();
-    await expect(page.locator("#sync-status")).toBeInViewport({ ratio: 0.9 });
-    await page.evaluate(() =>
-      window.scrollTo({
-        top: document.documentElement.scrollHeight,
-        behavior: "instant",
-      })
+    await expect(page.locator("#sync-status h2")).toBeInViewport();
+    // Return to the last card by scrolling, without a click holding the
+    // highlight. Its heading cannot reach the sticky navigation.
+    await sidebar.locator('a[href="#region"]').click();
+    await page.locator("#region h2").hover();
+    await page.mouse.wheel(0, 5000);
+    await expect(page.locator("#sync-status h2")).toBeInViewport();
+    await expect(sidebar.locator('[aria-current="true"]')).toHaveAttribute(
+      "href",
+      "#sync-status"
     );
     expect(await sidebarTop()).toBe(top);
 
@@ -317,6 +321,16 @@ browserFlow(
         })
     );
     await expect(language).toHaveAttribute("aria-current", "true");
+
+    // Reading further should reveal the new active pill in the strip.
+    await page
+      .locator("#notifications")
+      .evaluate((el) =>
+        el.scrollIntoView({ block: "start", behavior: "instant" })
+      );
+    const notifications = sidebar.locator('a[href="#notifications"]');
+    await expect(notifications).toHaveAttribute("aria-current", "true");
+    await expect(notifications).toBeInViewport({ ratio: 0.9 });
   }
 );
 
@@ -345,10 +359,15 @@ browserFlow(
   "settings: a late diagnostics response keeps the selected heading in place",
   async ({ page }) => {
     const diagnostics = Promise.withResolvers<void>();
-    await page.route("**/api/deployment/diagnostics", async (route) => {
-      await diagnostics.promise;
-      await route.continue();
-    });
+    let intercepted = false;
+    await page.route(
+      (url) => url.pathname === "/api/deployment/diagnostics",
+      async (route) => {
+        intercepted = true;
+        await diagnostics.promise;
+        await route.continue();
+      }
+    );
     await page.goto("/dashboard/settings/sync");
     // Chromium's own scroll anchoring can otherwise hide a missing
     // correction when the diagnostics grid grows above Backup.
@@ -362,12 +381,16 @@ browserFlow(
     const margin = await backup.evaluate((el) =>
       Number.parseFloat(getComputedStyle(el).scrollMarginTop)
     );
-    const top = () =>
-      backup.evaluate((el) => Math.round(el.getBoundingClientRect().top));
-    await expect.poll(top).toBe(margin);
+    const distance = () =>
+      backup.evaluate(
+        (el, offset) => Math.abs(el.getBoundingClientRect().top - offset),
+        margin
+      );
+    await expect.poll(() => intercepted).toBe(true);
+    await expect.poll(distance).toBeLessThanOrEqual(1);
     diagnostics.resolve();
     await expect(page.locator(".deployment-diagnostics-grid")).toBeVisible();
-    await expect.poll(top).toBe(margin);
+    await expect.poll(distance).toBeLessThanOrEqual(1);
   }
 );
 
@@ -385,7 +408,9 @@ browserFlow(
 
     // The old 120/320/700ms retries pulled the page back to the link even
     // after the reader had moved on. Check past that last retry.
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.locator("#privacy-profile h2").first().hover();
+    await page.mouse.wheel(0, -5000);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await page.waitForTimeout(800);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   }
