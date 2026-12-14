@@ -1,8 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { createPortal } from "react-dom";
 import type { ResolvedTask, UserTaskId } from "../../lib/tasks";
 import { useModalFocus } from "../../lib/use-modal-focus";
+import "./task-list.css";
 
 /**
  * Soft-gate modal. Shown when the user clicks a task whose prerequisite
@@ -45,7 +47,9 @@ export default function TaskGateModal({
     closeOnEscape: true,
   });
 
-  if (!(open && task && prerequisiteId)) {
+  // `document` is absent during server rendering; the portal target only
+  // exists in the browser.
+  if (!(open && task && prerequisiteId) || typeof document === "undefined") {
     return null;
   }
 
@@ -54,9 +58,14 @@ export default function TaskGateModal({
   const prereqTitle = t(`${prerequisiteId}.title`);
   const taskTitle = t(`${task.id}.title`);
 
-  return (
+  // Portalled to <body>: the nav task menu renders this from inside the
+  // sticky nav, whose backdrop-filter makes it the containing block for
+  // `position: fixed`, so the overlay was sized to the nav and painted
+  // under the menu's own sheet. The overlay class lifts it above that
+  // sheet, so closing the gate returns focus to the task in the menu.
+  return createPortal(
     <div
-      className="modal-overlay"
+      className="modal-overlay task-gate-overlay"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onCancel();
@@ -86,10 +95,7 @@ export default function TaskGateModal({
         <div className="modal-card-body">
           <p>{tGate("body", { prerequisite: prereqTitle, task: taskTitle })}</p>
         </div>
-        <footer
-          className="modal-card-footer"
-          style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}
-        >
+        <footer className="modal-card-footer">
           <button
             className="btn btn-secondary"
             onClick={onContinueAnyway}
@@ -109,6 +115,7 @@ export default function TaskGateModal({
           </button>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

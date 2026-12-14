@@ -870,9 +870,9 @@ export default function AnnotationsSidebar({
             className="annotations-sidebar__undo-toast"
             role="status"
           >
-            {t("undo_deleted")}{" "}
+            <span>{t("undo_deleted")}</span>
             <button
-              className="annotations-sidebar__undo-btn"
+              className="annotations-sidebar__undo-btn link-button-inline"
               onClick={() => handleUndo(undoToast.annotationId)}
               type="button"
             >

@@ -206,13 +206,13 @@ export default function AiDebugLogPanel({
                       >
                         <button
                           aria-expanded={isExpanded}
+                          className="unset-button"
                           onClick={() =>
                             setDebugExpandedId((prev) =>
                               prev === row.id ? null : row.id
                             )
                           }
                           style={{
-                            all: "unset",
                             cursor: "pointer",
                             display: "flex",
                             flexDirection: "column",

@@ -272,6 +272,7 @@ export default function NotificationPrefsSection({
             </label>
 
             <div
+              className="settings-field-inline"
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
@@ -283,7 +284,7 @@ export default function NotificationPrefsSection({
                   {tNotifPrefsCard("webhook_format_label")}
                 </span>
                 <select
-                  className="settings-select"
+                  className="settings-input settings-select"
                   id="notif-webhook-format"
                   onChange={(e) =>
                     delivery.setWebhookFormat(e.target.value as WebhookFormat)
@@ -313,7 +314,7 @@ export default function NotificationPrefsSection({
                   {tNotifPrefsCard("webhook_frequency_label")}
                 </span>
                 <select
-                  className="settings-select"
+                  className="settings-input settings-select"
                   id="notif-webhook-frequency"
                   onChange={(e) =>
                     delivery.setWebhookFrequency(
@@ -423,6 +424,7 @@ export default function NotificationPrefsSection({
             {tNotifPrefsCard("quiet_hours_help")}
           </p>
           <div
+            className="settings-field-inline"
             style={{
               display: "flex",
               gap: 10,

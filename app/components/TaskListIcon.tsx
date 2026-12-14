@@ -52,8 +52,12 @@ export default function TaskListIcon() {
   // Outside-click close. Bottom-sheet has its own overlay click handler
   // because the wrapper sits behind it — desktop dropdown closes via
   // wrap-ref miss.
+  // While the gate modal is open it owns pointer and Escape handling. It
+  // renders in a portal outside wrapRef, so without this a click in the
+  // gate (or Escape) would also close the menu and strand focus on <body>.
+  const gateOpen = Boolean(gateTask && gatePrerequisiteId);
   useEffect(() => {
-    if (!open || isMobile) {
+    if (!open || isMobile || gateOpen) {
       return;
     }
     // `pointerdown` (not `mousedown`) so the close-on-outside-tap path
@@ -68,11 +72,11 @@ export default function TaskListIcon() {
     };
     document.addEventListener("pointerdown", handler);
     return () => document.removeEventListener("pointerdown", handler);
-  }, [open, isMobile]);
+  }, [open, isMobile, gateOpen]);
 
   // Escape closes either variant.
   useEffect(() => {
-    if (!open) {
+    if (!open || gateOpen) {
       return;
     }
     const handler = (e: KeyboardEvent) => {
@@ -82,7 +86,7 @@ export default function TaskListIcon() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [open]);
+  }, [open, gateOpen]);
 
   // Compact view: hide only dismissed. Completed rows stay visible so
   // the user sees their progress (strike-through + ✓), with open tasks

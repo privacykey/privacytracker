@@ -173,10 +173,26 @@
   border-radius: 20px;
 }
 .review-next-step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
   padding: 16px;
   margin-top: 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
+}
+.review-next-step > div:not(.review-later-controls) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+/* "N reminders due" line between the stats and the app list. */
+.focus-overview .focus-overview-reminder {
+  margin-bottom: 12px;
+  font-weight: 600;
+  color: var(--text);
 }
 .review-later-controls {
   justify-content: flex-start;

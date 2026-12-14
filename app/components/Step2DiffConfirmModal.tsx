@@ -101,10 +101,7 @@ export default function Step2DiffConfirmModal({
             })}
           </p>
         </div>
-        <footer
-          className="modal-card-footer"
-          style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}
-        >
+        <footer className="modal-card-footer">
           <button
             className="btn btn-secondary"
             disabled={busy}

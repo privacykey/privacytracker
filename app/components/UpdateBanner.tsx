@@ -270,6 +270,7 @@ export default function UpdateBanner() {
             {tBanner("install_failed_pre", { message: installError })}
             {status.latestUrl ? (
               <a
+                className="link-button-inline"
                 href={status.latestUrl}
                 rel="noopener noreferrer"
                 target="_blank"

@@ -1668,6 +1668,11 @@ function SlotPicker({
               return (
                 <>
                   <div
+                    className={
+                      resultsExpanded
+                        ? "compare-search-results compare-search-results-expanded"
+                        : "compare-search-results"
+                    }
                     style={{
                       maxHeight: resultsExpanded ? 340 : 220,
                       overflow: "auto",
