@@ -4,7 +4,14 @@ import {
   classifyNotificationType,
   DEFAULT_NOTIFICATION_PREFS,
   describeNotificationKind,
+  matchNotificationPreset,
+  NOTIFICATION_GROUP_KEYS,
+  NOTIFICATION_PRESET_KEYS,
+  NOTIFICATION_PRESETS,
+  NOTIFICATION_TYPE_GROUP,
   NOTIFICATION_TYPE_KEYS,
+  notificationKindGroup,
+  notificationTypesInGroup,
   parseStoredPrefs,
   resolvePrefs,
   sanitizePrefs,
@@ -231,4 +238,74 @@ test("every synthetic notification type has its own pref key", () => {
       `${type} falls through to labelChanges`
     );
   }
+});
+
+test("every notification type and kind belongs to exactly one group", () => {
+  for (const key of NOTIFICATION_TYPE_KEYS) {
+    assert.ok(
+      NOTIFICATION_GROUP_KEYS.includes(NOTIFICATION_TYPE_GROUP[key]),
+      key
+    );
+  }
+  const grouped = NOTIFICATION_GROUP_KEYS.flatMap((g) =>
+    notificationTypesInGroup(g)
+  );
+  assert.deepEqual([...grouped].sort(), [...NOTIFICATION_TYPE_KEYS].sort());
+});
+
+test("an app update is never grouped with privacy changes", () => {
+  const update = describeNotificationKind([
+    { type: "version_update", category: "app-version" },
+  ]);
+  assert.equal(update, "version_update");
+  assert.equal(notificationKindGroup(update), "app_updates");
+  assert.equal(NOTIFICATION_TYPE_GROUP.versionUpdates, "app_updates");
+
+  for (const entries of [
+    [{ type: "added", category: "privacy-label" }],
+    [{ type: "policy", category: "privacy-policy" }],
+    [{ type: "profile_mismatch" }],
+    [{ type: "added", category: "accessibility" }],
+  ]) {
+    assert.equal(
+      notificationKindGroup(describeNotificationKind(entries)),
+      "privacy",
+      JSON.stringify(entries)
+    );
+  }
+  assert.equal(
+    notificationKindGroup(describeNotificationKind([{ type: "sync_resumed" }])),
+    "activity"
+  );
+  assert.equal(notificationKindGroup(describeNotificationKind([])), "activity");
+});
+
+test("notification presets are complete and round-trip through the matcher", () => {
+  for (const preset of NOTIFICATION_PRESET_KEYS) {
+    const values = NOTIFICATION_PRESETS[preset];
+    assert.deepEqual(
+      Object.keys(values).sort(),
+      [...NOTIFICATION_TYPE_KEYS].sort()
+    );
+    assert.equal(matchNotificationPreset({ ...values }), preset);
+  }
+  assert.deepEqual(
+    NOTIFICATION_PRESETS.recommended,
+    DEFAULT_NOTIFICATION_PREFS
+  );
+  assert.equal(matchNotificationPreset(resolvePrefs(null)), "recommended");
+
+  const privacyOnly = NOTIFICATION_PRESETS.privacy_only;
+  assert.equal(privacyOnly.labelChanges, true);
+  assert.equal(privacyOnly.policyUpdates, true);
+  assert.equal(privacyOnly.versionUpdates, false);
+  assert.equal(privacyOnly.importCompleted, false);
+  assert.equal(NOTIFICATION_PRESETS.privacy_and_updates.versionUpdates, true);
+  assert.equal(NOTIFICATION_PRESETS.privacy_and_updates.jobResumed, false);
+
+  // One edit away from a preset reads as custom.
+  assert.equal(
+    matchNotificationPreset({ ...privacyOnly, aiTimeout: true }),
+    null
+  );
 });

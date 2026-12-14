@@ -9514,6 +9514,18 @@ body.review-rec-print-active .review-rec-print a {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.recent-change-app .notif-kind {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+/* Same leading-edge grouping as the bell: privacy changes stand out, app
+   updates get a neutral edge, activity none. The pill text is the signal. */
+.recent-change-row.recent-change-group-privacy {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--blue) 70%, transparent);
+}
+.recent-change-row.recent-change-group-app_updates {
+  box-shadow: inset 3px 0 0 var(--border);
+}
 .recent-change-desc {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -10288,11 +10300,66 @@ body.review-rec-print-active .review-rec-print a {
   margin-top: 8px;
   font-size: 12px;
 }
+.notif-mute-group + .notif-mute-group {
+  margin-top: 8px;
+}
+.notif-mute-group-title {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.02em;
+}
+
+/* Group filter under the header: All / Privacy changes / App updates /
+   Activity. Rendered only when the list spans more than one group. */
+.notif-group-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--popover-border);
+}
+.notif-group-filter-btn {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-2);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--popover-border);
+  border-radius: 999px;
+}
+.notif-group-filter-btn.is-active {
+  font-weight: 600;
+  color: var(--text-1);
+  background: var(--surface-active);
+  border-color: var(--text-3);
+  box-shadow: inset 0 0 0 1px var(--text-3);
+}
+.notif-group-filter-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+/* A thin accent on the leading edge groups rows at a glance; the kind
+   pill's text is the signal, this only clusters. App updates and
+   activity stay neutral so a privacy change is the row that stands out. */
+.notif-item.notif-group-privacy {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--blue) 70%, transparent);
+}
+.notif-item.notif-group-app_updates {
+  box-shadow: inset 3px 0 0 var(--border);
+}
 
 /* What a row is about. The text is the signal; the tint only groups. */
 .notif-kind {
   display: inline-flex;
   flex-shrink: 0;
+  gap: 3px;
   align-items: center;
   padding: 1px 6px;
   font-size: 10px;
@@ -10318,7 +10385,9 @@ body.review-rec-print-active .review-rec-print a {
   background: color-mix(in srgb, var(--orange) 14%, transparent);
 }
 .notif-kind-version_update {
-  color: var(--text-3);
+  color: var(--text-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .notif-list {
@@ -21291,6 +21360,109 @@ html[data-theme-override="light"]
   font-size: 12px;
   font-style: italic;
   color: var(--text-3);
+}
+
+/* Quick-setup presets above the grouped switches. The active pill carries
+   a ✓ and aria-pressed, so the state never rests on the tint alone. */
+.notification-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.notification-presets-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.notification-presets-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.notification-preset-pill {
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-1);
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.notification-preset-pill:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
+}
+.notification-preset-pill.is-active {
+  font-weight: 600;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.notification-preset-pill:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.notification-preset-custom {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+}
+.notification-presets-help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+/* One block per group: Privacy changes / App updates / Activity. */
+.notification-prefs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+.notification-prefs-group + .notification-prefs-group {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.notification-prefs-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.notification-prefs-group-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+/* The group's line icon sits inline before the heading text. */
+.notification-prefs-group-title .ui-icon,
+.notif-mute-group-title .ui-icon {
+  margin-right: 4px;
+  vertical-align: -0.125em;
+}
+.notification-prefs-group-count {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.notification-prefs-group-actions {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.notification-prefs-group-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
 }
 
 @media (max-width: 720px) {

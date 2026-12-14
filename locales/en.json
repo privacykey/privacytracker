@@ -1911,7 +1911,7 @@
     "export_json": "Export JSON",
     "subs": {
       "most_collected": "How many apps collect each type of data",
-      "recent_changes": "Latest privacy label updates detected",
+      "recent_changes": "Privacy changes, app updates and activity, labelled by kind",
       "accessibility_features": "Coverage across the apps you track",
       "privacy_heatmap": "Every tracked app against every category Apple exposes. Cell colour = most severe way the app collects that category.",
       "change_timeline": "Added / removed / modified privacy labels and policy updates over time. Pick a preset or set a custom range.",
@@ -1925,11 +1925,18 @@
     "filter": {
       "aria": "Filter recent changes",
       "all_label": "All",
-      "all_title": "Show every recent change, including privacy labels, accessibility, policy events and system notifications.",
+      "all_title": "Show every recent row: privacy changes, app updates and activity.",
       "privacy_label": "Privacy",
-      "privacy_title": "Show only added/removed/modified privacy labels. Hides accessibility updates, privacy-policy events, wayback imports and system notifications.",
+      "privacy_title": "Show privacy-label, privacy-policy and privacy-profile changes. Hides app updates and activity notices.",
       "accessibility_label": "Accessibility",
-      "accessibility_title": "Show only added/removed accessibility labels. Hides privacy-label diffs, policy events, and system notifications."
+      "accessibility_title": "Show only added/removed accessibility labels. Hides privacy-label diffs, policy events, and system notifications.",
+      "app_updates_label": "App updates",
+      "app_updates_title": "Show App Store version updates only. An update on its own is not a privacy change.",
+      "activity_label": "Activity",
+      "activity_title": "Show imports, resumed background jobs and parser or AI warnings.",
+      "empty_app_updates": "No app updates in the recent list.",
+      "empty_activity": "No activity notices in the recent list.",
+      "empty_switch_back": "Switch back to All to see every kind of row."
     },
     "panels": {
       "most_collected": "Most Collected Data",
@@ -2789,7 +2796,14 @@
       "n_changes": "{count, plural, one {# change detected} other {# changes detected}}",
       "version_update": "Updated from v{previous} to v{current}",
       "version_update_default": "A new App Store version was released."
-    }
+    },
+    "groups": {
+      "privacy": "Privacy changes",
+      "app_updates": "App updates",
+      "activity": "Activity"
+    },
+    "group_filter_aria": "Show notifications about",
+    "group_filter_all": "All"
   },
   "changelog_page": {
     "title": "Changelog",
@@ -4548,7 +4562,32 @@
       "quiet_hours_save": "Save quiet hours",
       "quiet_hours_clear": "Clear",
       "quiet_hours_toast_saved": "Quiet hours saved",
-      "quiet_hours_task_label_saved": "Quiet hours updated"
+      "quiet_hours_task_label_saved": "Quiet hours updated",
+      "presets_aria": "Notification presets",
+      "presets_label": "Quick setup",
+      "presets": {
+        "recommended": "Recommended",
+        "recommended_desc": "Privacy-label changes, profile mismatches and activity notices. Privacy policy updates and app version updates stay off.",
+        "privacy_only": "Privacy changes only",
+        "privacy_only_desc": "Only changes to what apps declare: privacy labels, privacy policies and profile mismatches. No app updates, no import or background-job notices.",
+        "privacy_and_updates": "Privacy + app updates",
+        "privacy_and_updates_desc": "Every privacy change, plus a notice when an app ships a new App Store version. No import or background-job notices.",
+        "everything": "Everything",
+        "everything_desc": "Every notification type, including imports, background jobs and warnings.",
+        "custom": "Custom",
+        "custom_desc": "Your own mix. Pick a preset to replace it, or adjust the switches below."
+      },
+      "groups": {
+        "privacy": "Privacy changes",
+        "privacy_desc": "Something an app declares or does differently: its privacy labels, its privacy policy, or how it fits your privacy profile.",
+        "app_updates": "App updates",
+        "app_updates_desc": "Apple shipped a new version of an app. An update on its own says nothing about privacy; turn this on to line releases up with label changes.",
+        "activity": "Activity and maintenance",
+        "activity_desc": "This install's own work: imports, resumed background jobs, and warnings from the label parser or AI summaries.",
+        "count_on": "{on} of {total} on",
+        "all_on": "All on",
+        "all_off": "All off"
+      }
     },
     "schedule": {
       "manual_label": "Manual",

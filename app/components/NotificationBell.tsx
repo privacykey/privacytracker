@@ -10,9 +10,13 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   describeNotificationKind,
   filterNotificationsByPrefs,
-  NOTIFICATION_TYPE_KEYS,
+  NOTIFICATION_GROUP_ICONS,
+  NOTIFICATION_GROUP_KEYS,
+  type NotificationGroup,
   type NotificationPrefs,
   type NotificationTypeKey,
+  notificationKindGroup,
+  notificationTypesInGroup,
   resolvePrefs as resolveNotificationPrefs,
 } from "../../lib/notification-prefs";
 import {
@@ -157,6 +161,13 @@ export default function NotificationBell({
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
+  // Which group the list shows: everything, privacy changes, app updates or
+  // this install's own activity. Local to the open dropdown; muting is the
+  // durable control.
+  const [groupFilter, setGroupFilter] = useState<"all" | NotificationGroup>(
+    "all"
+  );
+  const tGroups = useTranslations("notifications.groups");
   const [savingPref, setSavingPref] = useState<NotificationTypeKey | null>(
     null
   );
@@ -304,6 +315,41 @@ export default function NotificationBell({
   } = useMemo(
     () => filterNotificationsByPrefs(notifs, notificationPrefs),
     [notifs, notificationPrefs]
+  );
+
+  // Count the visible rows per group for the filter tabs, and narrow the
+  // list to the chosen group. The tabs render only when the list spans more
+  // than one group; a filter whose group has emptied falls back to "all"
+  // rather than leaving an empty list with no visible way out.
+  const groupCounts = useMemo(() => {
+    const counts: Record<NotificationGroup, number> = {
+      privacy: 0,
+      app_updates: 0,
+      activity: 0,
+    };
+    for (const n of visibleNotifs) {
+      counts[
+        notificationKindGroup(describeNotificationKind(n.change_summary))
+      ] += 1;
+    }
+    return counts;
+  }, [visibleNotifs]);
+  const groupsPresent = NOTIFICATION_GROUP_KEYS.filter(
+    (g) => groupCounts[g] > 0
+  );
+  const effectiveGroupFilter =
+    groupFilter !== "all" && groupCounts[groupFilter] > 0 ? groupFilter : "all";
+  const listedNotifs = useMemo(
+    () =>
+      effectiveGroupFilter === "all"
+        ? visibleNotifs
+        : visibleNotifs.filter(
+            (n) =>
+              notificationKindGroup(
+                describeNotificationKind(n.change_summary)
+              ) === effectiveGroupFilter
+          ),
+    [visibleNotifs, effectiveGroupFilter]
   );
 
   // Cmd-Z undo for the bell's auto-mark-as-read. Stash the ids that
@@ -557,23 +603,37 @@ export default function NotificationBell({
           {muteOpen && (
             <div className="notif-mute-panel" id="notif-mute-panel">
               <p className="notif-mute-help">{t("mute_help")}</p>
-              <ul className="notif-mute-list">
-                {NOTIFICATION_TYPE_KEYS.map((key) => (
-                  <li key={key}>
-                    <label className="notif-mute-row">
-                      <input
-                        checked={notificationPrefs[key]}
-                        disabled={savingPref === key}
-                        onChange={(e) =>
-                          void setTypeEnabled(key, e.target.checked)
-                        }
-                        type="checkbox"
-                      />
-                      <span>{tPrefs(`${PREF_LABEL_KEYS[key]}_label`)}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
+              {NOTIFICATION_GROUP_KEYS.map((group) => (
+                <div className="notif-mute-group" key={group}>
+                  <p
+                    className="notif-mute-group-title"
+                    id={`notif-mute-group-${group}`}
+                  >
+                    <Icon name={NOTIFICATION_GROUP_ICONS[group]} />
+                    {tGroups(group)}
+                  </p>
+                  <ul
+                    aria-labelledby={`notif-mute-group-${group}`}
+                    className="notif-mute-list"
+                  >
+                    {notificationTypesInGroup(group).map((key) => (
+                      <li key={key}>
+                        <label className="notif-mute-row">
+                          <input
+                            checked={notificationPrefs[key]}
+                            disabled={savingPref === key}
+                            onChange={(e) =>
+                              void setTypeEnabled(key, e.target.checked)
+                            }
+                            type="checkbox"
+                          />
+                          <span>{tPrefs(`${PREF_LABEL_KEYS[key]}_label`)}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
               <Link
                 className="notif-mute-settings"
                 href="/dashboard/settings/you#notifications"
@@ -581,6 +641,33 @@ export default function NotificationBell({
               >
                 {t("mute_settings_link")}
               </Link>
+            </div>
+          )}
+
+          {groupsPresent.length > 1 && (
+            <div
+              aria-label={t("group_filter_aria")}
+              className="notif-group-filter"
+              role="group"
+            >
+              {(["all", ...groupsPresent] as const).map((g) => {
+                const active = effectiveGroupFilter === g;
+                const count =
+                  g === "all" ? visibleNotifs.length : groupCounts[g];
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={`notif-group-filter-btn${active ? " is-active" : ""}`}
+                    key={g}
+                    onClick={() => setGroupFilter(g)}
+                    type="button"
+                  >
+                    {g !== "all" && <Icon name={NOTIFICATION_GROUP_ICONS[g]} />}
+                    {g === "all" ? t("group_filter_all") : tGroups(g)}
+                    <span className="notif-group-filter-count">{count}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -608,8 +695,9 @@ export default function NotificationBell({
                 )}
               </div>
             ) : (
-              visibleNotifs.map((n) => {
+              listedNotifs.map((n) => {
                 const kind = describeNotificationKind(n.change_summary);
+                const group = notificationKindGroup(kind);
                 const isTimeout =
                   n.app_id === AI_TIMEOUT_NOTIFICATION_APP_ID ||
                   n.change_summary[0]?.type === "ai_timeout";
@@ -1020,7 +1108,7 @@ export default function NotificationBell({
                 // them as non-interactive rows rather than `<Link href="#">`
                 // so clicking never jumps the page to the top.
                 const isNonLinkStale = isStale && href.startsWith("/apps/");
-                const itemClassName = `notif-item ${n.read === 0 ? "unread" : ""}${isStale ? " is-stale" : ""}`;
+                const itemClassName = `notif-item notif-group-${group} ${n.read === 0 ? "unread" : ""}${isStale ? " is-stale" : ""}`;
                 const itemContent = (
                   <>
                     {isTimeout ? (
@@ -1085,6 +1173,7 @@ export default function NotificationBell({
                       <div className="notif-app-name">
                         {headline}
                         <span className={`notif-kind notif-kind-${kind}`}>
+                          <Icon name={NOTIFICATION_GROUP_ICONS[group]} />
                           {tKinds(kind)}
                         </span>
                         {isStale && (

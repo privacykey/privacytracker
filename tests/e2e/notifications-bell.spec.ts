@@ -142,7 +142,7 @@ browserFlow(
     // A label-change row is labelled as one; an app update would say
     // "App update" here instead of counting itself as a change.
     await expect(dropdown.locator(".notif-item")).toHaveCount(1);
-    await expect(dropdown.locator(".notif-kind")).toHaveText("Privacy labels");
+    await expect(dropdown.locator(".notif-kind")).toHaveText(/Privacy labels$/);
 
     // Clear all takes two clicks: the first names the count it is about
     // to delete, the second deletes.
@@ -164,5 +164,72 @@ browserFlow(
     };
     expect(body.notifications).toHaveLength(0);
     expect(body.unreadCount).toBe(0);
+  }
+);
+
+browserFlow(
+  "notifications bell: an app update is labelled and filtered apart from a privacy change",
+  async ({ page, request }) => {
+    const appsRes = await request.get("/api/apps");
+    await expect(appsRes).toBeOK();
+    const apps = (await appsRes.json()) as Array<{ id: string; name: string }>;
+    const firstApp = apps[0];
+    expect(firstApp, "expected at least one seeded app").toBeDefined();
+
+    // App updates are off by default; the bell hides their rows until the
+    // type is on.
+    const prefs = await request.put("/api/notification-prefs", {
+      headers: { ...sameOriginHeaders, "content-type": "application/json" },
+      data: { prefs: { versionUpdates: true } },
+    });
+    await expect(prefs).toBeOK();
+
+    for (const changes of [
+      [
+        {
+          type: "added",
+          category: "privacy-label",
+          description: `${firstApp!.name} now collects Location data`,
+        },
+      ],
+      [
+        {
+          type: "version_update",
+          description: `${firstApp!.name} updated from v1.0 to v1.1.`,
+          previousVersion: "1.0",
+          currentVersion: "1.1",
+        },
+      ],
+    ]) {
+      const seeded = await request.post("/api/dev/seed-notification", {
+        headers: { ...sameOriginHeaders, "content-type": "application/json" },
+        data: { appId: firstApp!.id, appName: firstApp!.name, changes },
+      });
+      await expect(seeded).toBeOK();
+    }
+
+    await page.goto("/dashboard");
+    await page.locator(".notif-bell-btn").click();
+    const dropdown = page.locator("#notif-dropdown");
+    await expect(dropdown.locator(".notif-item")).toHaveCount(2);
+
+    const update = dropdown.locator(".notif-item.notif-group-app_updates");
+    await expect(update.locator(".notif-kind")).toHaveText(/App update$/);
+    await expect(update).toContainText("Updated from v1.0 to v1.1");
+    await expect(update).not.toContainText("change detected");
+    await expect(
+      dropdown.locator(".notif-item.notif-group-privacy .notif-kind")
+    ).toHaveText(/Privacy labels$/);
+
+    const filter = dropdown.getByRole("group", {
+      name: "Show notifications about",
+    });
+    await filter.getByRole("button", { name: /App updates/ }).click();
+    await expect(dropdown.locator(".notif-item")).toHaveCount(1);
+    await expect(dropdown.locator(".notif-kind")).toHaveText(/App update$/);
+
+    await filter.getByRole("button", { name: /Privacy changes/ }).click();
+    await expect(dropdown.locator(".notif-item")).toHaveCount(1);
+    await expect(dropdown.locator(".notif-kind")).toHaveText(/Privacy labels$/);
   }
 );
