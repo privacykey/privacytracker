@@ -19,6 +19,7 @@ import {
   describeScope,
   parseScopeParam,
   SCOPE_ALL,
+  trackedAppCount,
 } from "../../lib/device-scope";
 import {
   localiseBadgeDescription,
@@ -37,6 +38,10 @@ import {
 } from "../../lib/scrape-client";
 import { TOAST_HOLD_MS } from "../../lib/toast-timing";
 import { useModalFocus } from "../../lib/use-modal-focus";
+import {
+  invalidateNavAppCount,
+  primeNavAppCount,
+} from "../../lib/use-nav-app-count";
 import { useRovingRadioGroup } from "../../lib/use-roving-radiogroup";
 import type { VerdictValue } from "../../lib/verdict-types";
 import BulkSelectBar from "./BulkSelectBar";
@@ -296,6 +301,17 @@ interface AppGridProps {
   initialTotal?: number;
   manualSources?: ManualAppSourceMeta[];
   /**
+   * The device-scope key the initial data was read under (the loader's
+   * `state.scopeKey`), given only when the grid's headline count is
+   * complete (the custom-app list was read, not defaulted to empty).
+   * The grid then writes that count into the nav's Apps badge, but only
+   * while the key matches the live scope: during a switch the grid still
+   * holds the previous scope's apps, and writing then would label the
+   * new scope with the old number. Omitted (Storybook, a failed custom-app
+   * read) means the grid never writes it.
+   */
+  navCountScopeKey?: string;
+  /**
    * Per-app breakdown of which change categories (privacy-label,
    * accessibility, privacy-policy) are currently pending acknowledgement.
    * Drives the colour of the pulsing change-dot on each card: orange for
@@ -378,6 +394,7 @@ export default function AppGrid({
   audience = "self",
   childAgeBand = null,
   hasProfile = false,
+  navCountScopeKey,
   showQueueProgressBar = true,
   devices = [],
   appDeviceMap = {},
@@ -641,6 +658,7 @@ export default function AppGrid({
   const {
     devices: scopeDevices,
     scope,
+    scopeKey,
     scopeParam,
     setScope,
   } = useDeviceScope();
@@ -1176,6 +1194,9 @@ export default function AppGrid({
       }
       setApps((prev) => prev.filter((app) => app.id !== pendingDelete.id));
       setTotal((t) => Math.max(0, t - 1));
+      // Other scopes' stored counts include the app too. The grid's own
+      // scope is re-primed from `totalTracked` straight after.
+      invalidateNavAppCount();
       setPendingDelete(null);
       showToast(tGrid("toast_app_removed"));
     } catch (error) {
@@ -1395,9 +1416,15 @@ export default function AppGrid({
    * the unattached bucket excludes custom apps entirely, and counting
    * them would advertise apps this view will never show.
    */
-  const manualInScope =
-    scope.mode === "subset" && !scope.includeUnattached ? 0 : manualApps.length;
-  const totalTracked = total + manualInScope;
+  const totalTracked = trackedAppCount(total, manualApps.length, scope);
+  // The nav's Apps badge repeats this headline. Writing it here keeps the
+  // badge in step with deletes on this page, which change `total` and the
+  // custom-app list without a reload.
+  useEffect(() => {
+    if (navCountScopeKey !== undefined && navCountScopeKey === scopeKey) {
+      primeNavAppCount(navCountScopeKey, totalTracked, manualApps.length);
+    }
+  }, [navCountScopeKey, scopeKey, totalTracked, manualApps.length]);
   const filterActive =
     Boolean(riskFilter) ||
     mismatchOnly ||
@@ -1475,6 +1502,7 @@ export default function AppGrid({
         throw new Error(`HTTP ${res.status}`);
       }
       setManualApps((prev) => prev.filter((m) => m.id !== app.id));
+      invalidateNavAppCount();
       setPendingDeleteManual(null);
       showToast(tGrid("toast_custom_app_removed"));
     } catch (error) {

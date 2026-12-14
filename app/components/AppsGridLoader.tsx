@@ -6,6 +6,7 @@ import { type AgeBandKey, isValidAgeBand } from "@/lib/age-rating";
 import type { Audience } from "@/lib/feature-flag-rules";
 import { fetchFocusShared } from "@/lib/focus-client";
 import { useFlagBundle, useFlagBundleStatus } from "@/lib/use-flag-bundle";
+import { shareManualAppsRead } from "@/lib/use-nav-app-count";
 import AppGrid, { type AppGridFlagState } from "./AppGrid";
 import { useDeviceScope, withScopeParam } from "./DeviceScopeProvider";
 import LoaderError from "./LoaderError";
@@ -87,6 +88,9 @@ interface LoadedState {
   devices: GridProps["devices"];
   hasProfile: boolean;
   manualApps: GridProps["initialManualApps"];
+  /** False when the custom-app read failed and `manualApps` is a
+   *  stand-in empty list, so counts built from it are incomplete. */
+  manualAppsRead: boolean;
   manualSources: GridProps["manualSources"];
   pendingChangeCategoriesByApp: GridProps["pendingChangeCategoriesByApp"];
   profileBadges: GridProps["profileBadges"];
@@ -146,6 +150,9 @@ export default function AppsGridLoader() {
     }
     let live = true;
     setFailed(false);
+    const manualRead = json("/api/manual-apps");
+    // The nav's app-count badge needs the same list; one request serves both.
+    shareManualAppsRead(manualRead);
     Promise.all([
       requiredJson(
         withScopeParam(
@@ -153,7 +160,7 @@ export default function AppsGridLoader() {
           scopeParam
         )
       ),
-      json("/api/manual-apps"),
+      manualRead,
       json("/api/settings"),
       fetchFocusShared().catch(() => null),
       json("/api/privacy-profile"),
@@ -200,6 +207,7 @@ export default function AppsGridLoader() {
           userVerdicts: grid.meta?.userVerdicts ?? {},
           appDeviceMap: grid.meta?.appDeviceMap ?? {},
           manualApps,
+          manualAppsRead: Boolean(manual),
           manualSources: manual?.sources ?? [],
           // Each default matches the server page's individual fallback.
           showAccessibilityFilter:
@@ -225,12 +233,6 @@ export default function AppsGridLoader() {
       live = false;
     };
   }, [router, scopeReady, scopeParam, retry]);
-
-  // Nav renders above the hold guard so the chrome (and its app-count
-  // badge) is present while the grid loads, as it was server-side.
-  const appCount = state
-    ? state.total + (state.manualApps?.length ?? 0)
-    : undefined;
 
   const flags: AppGridFlagState | undefined =
     failedToLoad || !flagValues
@@ -280,7 +282,9 @@ export default function AppsGridLoader() {
 
   return (
     <>
-      <Nav appCount={appCount} />
+      {/* The app-count badge reads the shared nav count, which AppGrid
+          keeps in step with what it shows (primeNavAppCount). */}
+      <Nav />
       {state && (flagValues || failedToLoad) ? (
         <AppGrid
           appDeviceMap={state.appDeviceMap}
@@ -301,6 +305,7 @@ export default function AppsGridLoader() {
              `state.scopeKey`, not the live scope: see LoadedState. */
           key={state.scopeKey}
           manualSources={state.manualSources}
+          navCountScopeKey={state.manualAppsRead ? state.scopeKey : undefined}
           pendingChangeCategoriesByApp={state.pendingChangeCategoriesByApp}
           profileBadges={state.profileBadges}
           showAccessibilityFilter={state.showAccessibilityFilter}

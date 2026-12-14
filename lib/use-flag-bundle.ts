@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   type FlagKey,
   type FlagValue,
@@ -73,6 +73,10 @@ function loadBundle(force = false): Promise<LoadedBundle> {
           rowsCache = rows;
           cacheAt = Date.now();
           loadFailed = false;
+          lastGood = map;
+          for (const listener of snapshotListeners) {
+            listener();
+          }
         }
         return { map, rows };
       })
@@ -88,6 +92,54 @@ function loadBundle(force = false): Promise<LoadedBundle> {
 
 function loadFlags(): Promise<Map<string, FlagValue>> {
   return loadBundle(false).then((bundle) => bundle.map);
+}
+
+/**
+ * The newest successfully fetched map. Unlike `cache` it survives the
+ * TTL and `clearFlagBundleCache()`, so a component that must not blink
+ * (the nav, on every client navigation) can read it synchronously while
+ * a fresh copy loads. Replaced, never cleared, by each successful fetch.
+ */
+let lastGood: Map<string, FlagValue> | null = null;
+const snapshotListeners = new Set<() => void>();
+
+function subscribeSnapshot(listener: () => void) {
+  snapshotListeners.add(listener);
+  return () => {
+    snapshotListeners.delete(listener);
+  };
+}
+
+function snapshotLoadFailed(error: unknown) {
+  loadFailed = true;
+  console.warn("[flags] bundle load failed:", error);
+}
+
+/**
+ * The resolved flags as last fetched, read synchronously, or `null`
+ * before the first successful fetch (and in the prerendered HTML).
+ *
+ * For chrome that renders on every page and must look the same on each:
+ * the hooks below all start from `null` or hard defaults on every mount
+ * unless the cache is fresh, so a component using them can repaint after
+ * a client navigation. On a page load `AppChrome` holds the tree until
+ * the bundle settles, so this is already filled whenever a page renders,
+ * unless the fetch failed. Mounting starts a re-read when the cache has
+ * expired, `clearFlagBundleCache()` starts another, and the new values
+ * replace these when they land.
+ */
+export function useFlagSnapshot(): ReadonlyMap<string, FlagValue> | null {
+  const snapshot = useSyncExternalStore(
+    subscribeSnapshot,
+    () => lastGood,
+    () => null
+  );
+  const [rev, setRev] = useState(0);
+  useEffect(() => subscribeInvalidation(() => setRev((r) => r + 1)), []);
+  useEffect(() => {
+    loadFlags().catch(snapshotLoadFailed);
+  }, [rev]);
+  return snapshot;
 }
 
 /**

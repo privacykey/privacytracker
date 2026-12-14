@@ -194,6 +194,64 @@ const pickerRow = (page: import("@playwright/test").Page, name: string) =>
   popover(page).locator("[data-scope-row]").filter({ hasText: name });
 
 browserFlow(
+  "the nav badge shows the same count on every page, without dropping out between them",
+  async ({ page, request }) => {
+    // One custom app, so the count mixes both kinds. The badge used to be
+    // a per-page prop: the dashboard passed App Store apps only and the
+    // grid added custom apps, so the two pages disagreed by exactly this.
+    const created = await request.post("/api/manual-apps", {
+      headers: sameOriginHeaders,
+      data: { name: "Nav Badge Fixture", source: "web_clip" },
+    });
+    await expect(created).toBeOK();
+    const manualId = ((await created.json()) as { app: { id: string } }).app.id;
+    const expected = String(TOTAL_APPS + 1);
+    try {
+      const badge = page
+        .locator(".nav-links-desktop .nav-link", { hasText: "Apps" })
+        .locator(".count-badge");
+      await page.goto("/dashboard/apps");
+      await expect(page.locator(".page-subtitle")).toHaveText(
+        `${expected} apps tracked`
+      );
+      await expect(badge).toHaveText(expected);
+
+      // Client-side navigation keeps the window, so an observer installed
+      // now sees every frame of the next pages. The badge used to vanish
+      // while each page loaded, and on pages that passed no count at all.
+      await page.evaluate(() => {
+        const w = window as unknown as { __badgeDropped?: boolean };
+        w.__badgeDropped = false;
+        new MutationObserver(() => {
+          if (!document.querySelector(".nav-links-desktop .count-badge")) {
+            w.__badgeDropped = true;
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      for (const label of ["Home", "Changelog", "Apps"]) {
+        await page
+          .locator(".nav-links-desktop .nav-link", { hasText: label })
+          .click();
+        await expect(
+          page.locator(".nav-links-desktop .nav-link.active")
+        ).toContainText(label);
+        await expect(badge).toHaveText(expected);
+      }
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __badgeDropped?: boolean }).__badgeDropped
+        )
+      ).toBe(false);
+    } finally {
+      await request.delete(`/api/manual-apps/${manualId}`, {
+        headers: sameOriginHeaders,
+      });
+    }
+  }
+);
+
+browserFlow(
   "scoping to one device narrows the cards, the counts and the nav badge together",
   async ({ page }) => {
     await page.goto("/dashboard/apps");

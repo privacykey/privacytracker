@@ -8,6 +8,7 @@ import { fetchFocusShared } from "@/lib/focus-client";
 import { describePurpose } from "@/lib/onboarding-purpose";
 import { isSameOriginPath } from "@/lib/same-origin-path";
 import { useFlagBundleStatus, useFlagValues } from "@/lib/use-flag-bundle";
+import { shareManualAppsRead } from "@/lib/use-nav-app-count";
 import BundleImportProvenanceBanner from "./BundleImportProvenanceBanner";
 import CoachmarkTour from "./CoachmarkTour";
 import { useDeviceScope, withScopeParam } from "./DeviceScopeProvider";
@@ -16,7 +17,7 @@ import HomeView, {
   type FocusSummary,
 } from "./HomeView";
 import LoaderRetry from "./LoaderRetry";
-import { NavSkeleton, PageSkeleton } from "./LoadingShell";
+import { PageSkeleton } from "./LoadingShell";
 import Nav from "./Nav";
 import ReviewCtaBanner from "./ReviewCtaBanner";
 import SampleModeView, { SampleModeNav } from "./SampleModeView";
@@ -65,8 +66,9 @@ import TaskList from "./TaskList";
  * `manualAppsBannerDismissed` seeds state the same way. HomeView does not
  * mount until every wave-1 read, the flag bundle, and the (flag-gated)
  * age rating read have all settled; until then the loader paints the
- * neutral nav and page skeletons (LoadingShell.tsx), never the real Nav,
- * whose links are flag-gated here.
+ * real Nav over the page skeleton (LoadingShell.tsx). The Nav reads its
+ * flags and app count from shared snapshots, so it is already complete
+ * while the page holds, and stays the same bar the previous page showed.
  *
  * AGE RATING IS GATED. countAppsAboveAgeBand() scans every rated app; the
  * page only ran it when the callout flag resolved on, so the fetch waits
@@ -100,22 +102,12 @@ const DASHBOARD_FLAG_KEYS = [
   "flag.dashboard.background_mode_wizard",
   "flag.dashboard.task_list",
   "flag.dashboard.layout_editor.visible",
-  "flag.nav.app_count_badge",
-  "flag.nav.notification_bell",
-  "flag.notifications.bell.polling",
-  "flag.nav.task_center_trigger",
-  "flag.nav.task_list_icon",
-  "flag.nav.mobile_drawer",
-  "flag.page.privacy_map",
-  "flag.page.stats",
-  "flag.page.shortlist",
   "flag.dashboard.task_journey",
   "flag.onboarding.coachmark_tour",
 ] as const;
 
 type DashboardFlagKey = (typeof DASHBOARD_FLAG_KEYS)[number];
 type HomeProps = Parameters<typeof HomeView>[0];
-type NavFlags = Parameters<typeof Nav>[0]["flags"];
 type TourGoals = Parameters<typeof CoachmarkTour>[0]["goals"];
 
 interface FocusPayload {
@@ -200,6 +192,9 @@ export default function HomeLoader() {
     setFailed(false);
     const readStartedAt = Date.now();
     const visit = dashboardVisits.begin(scopeParam, readStartedAt);
+    const manualRead = json("/api/manual-apps");
+    // The nav's app-count badge needs the same list; one request serves both.
+    shareManualAppsRead(manualRead);
     Promise.all([
       // Three of these describe "your apps" and so follow the device
       // scope: the triage blob (every dashboard count), the off-profile
@@ -212,7 +207,7 @@ export default function HomeLoader() {
         )
       ),
       fetchFocusShared(),
-      json("/api/manual-apps"),
+      manualRead,
       json("/api/preferences"),
       (editLayoutRequested ? requiredJson : json)("/api/dashboard/layout"),
       json("/api/settings"),
@@ -372,12 +367,16 @@ export default function HomeLoader() {
     !(data && flagsSettled && ageRating !== undefined) ||
     (editLayoutRequested && !data.layoutVerified)
   ) {
-    // Held (see HELD MOUNT above), but not blank: the nav skeleton holds
-    // the bar's place without any flag-gated link, and the page skeleton
-    // tells assistive tech the page is loading.
+    // Held (see HELD MOUNT above), but not blank: the page skeleton
+    // tells assistive tech the page is loading. The nav is the real one,
+    // not a skeleton: it reads its flags and app count from shared
+    // snapshots, which AppChrome's hold has already filled on a page load
+    // and earlier pages have filled on a client navigation. A skeleton
+    // here made the whole bar, badge included, blink on every visit to
+    // the dashboard.
     return (
       <>
-        <NavSkeleton />
+        <Nav />
         <PageSkeleton />
       </>
     );
@@ -412,19 +411,6 @@ export default function HomeLoader() {
         backgroundModeWizard: on("flag.dashboard.background_mode_wizard"),
         taskList: on("flag.dashboard.task_list"),
         layoutEditorVisible: on("flag.dashboard.layout_editor.visible"),
-      }
-    : undefined;
-  const navFlags: NavFlags = v
-    ? {
-        appCountBadge: on("flag.nav.app_count_badge"),
-        notificationBell: on("flag.nav.notification_bell"),
-        notificationBellPolling: on("flag.notifications.bell.polling"),
-        taskCenterTrigger: on("flag.nav.task_center_trigger"),
-        taskListIcon: on("flag.nav.task_list_icon"),
-        mobileDrawer: on("flag.nav.mobile_drawer"),
-        pagePrivacyMap: on("flag.page.privacy_map"),
-        pageStats: on("flag.page.stats"),
-        pageShortlist: on("flag.page.shortlist"),
       }
     : undefined;
   const taskJourneyVariant: "journey" | "list" = on(
@@ -474,7 +460,7 @@ export default function HomeLoader() {
 
   return (
     <>
-      <Nav appCount={data.triage.totalApps} flags={navFlags} />
+      <Nav />
       {data.recentImport && (
         <BundleImportProvenanceBanner
           annotationsAdded={data.recentImport.annotationsAdded}

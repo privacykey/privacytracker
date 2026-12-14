@@ -100,8 +100,12 @@ browserFlow(
   async ({ page }) => {
     await failFirst(
       page,
+      // The gate's read. The nav's app-count read asks for the same page
+      // with `offset=0`, and must not take the one simulated failure.
       (url) =>
-        url.pathname === "/api/apps" && url.searchParams.get("limit") === "1"
+        url.pathname === "/api/apps" &&
+        url.searchParams.get("limit") === "1" &&
+        !url.searchParams.has("offset")
     );
     await page.goto("/dashboard/settings/you");
     await expectRetryableError(page, /\/dashboard\/settings\/you$/);

@@ -153,6 +153,17 @@ Going forward, changes are recorded here as they land.
   readable in high contrast, and the activity log's troubleshooting title
   is readable in the dark theme. "Set up your
   focus" in Settings no longer leads to a missing page.
+- The number beside Apps in the top bar is now the same on every page and
+  no longer blinks as you move between pages. Home counted App Store apps
+  only, the Apps page added custom apps, other pages counted every device
+  whichever one you were viewing, and each page dropped the number while
+  it loaded, so it changed or vanished with each click. It now always
+  matches the Apps page's "N apps tracked" for the device you are viewing,
+  and updates when you import, add or remove an app. The top bar also
+  hides the Privacy Map, Stats and Shortlist links on every page when your
+  focus turns them off, not only on Home, and no longer blinks while Home
+  loads.
+
 - Backup restore refuses active App Store, Wayback, policy and import work,
   including work started while the backup is uploading. Both backends keep
   the current database intact until those writers finish.

@@ -33,6 +33,7 @@ import {
   useState,
 } from "react";
 import { recordImportEvent } from "@/lib/client-diagnostics";
+import { invalidateNavAppCount } from "@/lib/use-nav-app-count";
 import { type TaskHandle, useTaskCenter } from "./TaskCenter";
 
 export interface ImportQueueItemSnapshot {
@@ -314,6 +315,11 @@ export function ImportQueueProvider({ children }: { children: ReactNode }) {
       const succeeded =
         typeof data?.succeeded === "number" ? data.succeeded : 0;
       const failed = typeof data?.failed === "number" ? data.failed : 0;
+      // An import that landed adds an app; the nav badge should show it
+      // without waiting for the next navigation.
+      if (succeeded > 0) {
+        invalidateNavAppCount();
+      }
       const rateLimited =
         typeof data?.rateLimited === "number" ? data.rateLimited : 0;
       const pausedUntil =

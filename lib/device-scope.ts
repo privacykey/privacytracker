@@ -67,6 +67,29 @@ export const SCOPE_ALL: DeviceScope = {
   includeUnattached: true,
 };
 
+/**
+ * Whether a scope shows custom (manual) apps. They belong to no device,
+ * so they sit in the unattached bucket: a subset that leaves that bucket
+ * out leaves them out too.
+ */
+export function scopeIncludesManualApps(scope: DeviceScope): boolean {
+  return !(scope.mode === "subset" && !scope.includeUnattached);
+}
+
+/**
+ * The apps grid's "N apps tracked" headline, which the nav's Apps badge
+ * repeats. `appStoreTotal` must already be scoped (the server's `total`
+ * under `?devices=`); custom apps are added only when the scope shows
+ * them.
+ */
+export function trackedAppCount(
+  appStoreTotal: number,
+  manualCount: number,
+  scope: DeviceScope
+): number {
+  return appStoreTotal + (scopeIncludesManualApps(scope) ? manualCount : 0);
+}
+
 /** Minimal device shape this module needs. A structural subset of
  *  `Device` (lib/devices.ts) so both server rows and the client's
  *  fetched JSON satisfy it. */

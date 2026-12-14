@@ -13,6 +13,10 @@ import {
 } from "../../lib/manual-apps";
 import { useModalFocus } from "../../lib/use-modal-focus";
 import {
+  invalidateNavAppCount,
+  shareManualAppsRead,
+} from "../../lib/use-nav-app-count";
+import {
   rovingTabIndex,
   useRovingRadioGroup,
 } from "../../lib/use-roving-radiogroup";
@@ -156,10 +160,12 @@ export default function ManualAppsView({
   // server page had when `listManualApps()` threw.
   useEffect(() => {
     let live = true;
-    fetch("/api/manual-apps")
-      .then((res) =>
-        res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))
-      )
+    const read = fetch("/api/manual-apps").then((res) =>
+      res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))
+    );
+    // The nav's app-count badge needs the same list; one request serves both.
+    shareManualAppsRead(read);
+    read
       .then((json: { apps?: ManualApp[]; sources?: ManualAppSourceMeta[] }) => {
         if (!live) {
           return;
@@ -306,6 +312,9 @@ export default function ManualAppsView({
         }
         return [saved, ...prev];
       });
+      if (!editingId) {
+        invalidateNavAppCount();
+      }
       setFlash(
         editingId
           ? tManual("flash_saved")
@@ -388,6 +397,7 @@ export default function ManualAppsView({
         throw new Error(detail?.error ?? `HTTP ${res.status}`);
       }
       const body = (await res.json()) as { app: ManualApp };
+      invalidateNavAppCount();
       // Re-insert in-place. The original ordering (by name / source
       // / first_seen) is whatever the parent passes through
       // initialApps. Since we have the row's full payload here, we
@@ -449,6 +459,7 @@ export default function ManualAppsView({
         throw new Error(data?.error ?? tManual("errors.delete_failed"));
       }
       setApps((prev) => prev.filter((a) => a.id !== app.id));
+      invalidateNavAppCount();
       setPendingDelete(null);
       // Push the FULL deleted row onto the undo stack so Cmd+Z can
       // restore everything the user typed (name, developer, privacy

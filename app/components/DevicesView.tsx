@@ -8,6 +8,7 @@ import { TOAST_HOLD_MS } from "../../lib/toast-timing";
 import { useModalFocus } from "../../lib/use-modal-focus";
 import Toast from "./Toast";
 import "./device-sync.css";
+import { invalidateNavAppCount } from "@/lib/use-nav-app-count";
 
 /**
  * Settings → Devices — one row per known device with rename / re-sync /
@@ -244,6 +245,8 @@ export default function DevicesView({
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
+      // Its apps move to the unattached bucket, so scoped counts change.
+      invalidateNavAppCount();
       await refresh();
       setPendingDelete(null);
     } catch (error) {

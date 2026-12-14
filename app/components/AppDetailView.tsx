@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { useModalFocus } from "../../lib/use-modal-focus";
+import { invalidateNavAppCount } from "../../lib/use-nav-app-count";
 import { Icon } from "./icons/Icon";
 
 // AnnotationsSidebar is loaded lazily — it pulls in `marked` (~30kb), so
@@ -867,6 +868,7 @@ export default function AppDetailView({
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
+      invalidateNavAppCount();
       // router.push keeps the navigation in Next's SPA path so the apps list
       // re-renders from the freshly-mutated server state (the /dashboard/apps
       // route is force-dynamic). We point at the same href the back link
