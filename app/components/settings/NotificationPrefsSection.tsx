@@ -10,10 +10,17 @@
 import { useTranslations } from "next-intl";
 import type * as React from "react";
 import { useState } from "react";
+import { Icon } from "@/app/components/icons/Icon";
 import {
   DEFAULT_NOTIFICATION_PREFS,
+  matchNotificationPreset,
+  NOTIFICATION_GROUP_ICONS,
+  NOTIFICATION_GROUP_KEYS,
+  NOTIFICATION_PRESET_KEYS,
+  NOTIFICATION_PRESETS,
   NOTIFICATION_TYPE_KEYS,
   type NotificationTypeKey,
+  notificationTypesInGroup,
 } from "@/lib/notification-prefs";
 import { useFlagValuesWithDefaults } from "@/lib/use-flag-bundle";
 import type { useSettingsAutoSave } from "@/lib/use-settings-auto-save";
@@ -80,6 +87,19 @@ export default function NotificationPrefsSection({
   const flags = useFlagValuesWithDefaults(["flag.notifications.quiet_hours"]);
   const quietHoursFlagOn = flags["flag.notifications.quiet_hours"] === "on";
 
+  const activePreset = matchNotificationPreset(notificationPrefs);
+  const applyPrefs = (next: Record<NotificationTypeKey, boolean>) => {
+    setNotificationPrefs(next);
+    scheduleNotificationPrefsSave(next);
+  };
+  const setGroup = (keys: readonly NotificationTypeKey[], on: boolean) => {
+    const next = { ...notificationPrefs };
+    for (const key of keys) {
+      next[key] = on;
+    }
+    applyPrefs(next);
+  };
+
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [webhookTestStatus, setWebhookTestStatus] = useState<{
     ok: boolean;
@@ -144,47 +164,142 @@ export default function NotificationPrefsSection({
       <h2 className="settings-section-title">{tSections("notifications")}</h2>
       <p className="settings-section-subtitle">{tSub("notifications")}</p>
 
+      {/* Quick setup: whole-set shortcuts so nobody has to reason about
+          nine switches to get "just privacy changes". Any single edit
+          below reads as Custom. */}
+      <div
+        aria-label={tNotifPrefsCard("presets_aria")}
+        className="notification-presets"
+        role="group"
+      >
+        <span className="notification-presets-label">
+          {tNotifPrefsCard("presets_label")}
+        </span>
+        <div className="notification-presets-pills">
+          {NOTIFICATION_PRESET_KEYS.map((preset) => {
+            const active = activePreset === preset;
+            return (
+              <button
+                aria-pressed={active}
+                className={`notification-preset-pill${active ? " is-active" : ""}`}
+                disabled={notificationPrefsAutoSave.saving}
+                key={preset}
+                onClick={() => applyPrefs({ ...NOTIFICATION_PRESETS[preset] })}
+                type="button"
+              >
+                {active && <span aria-hidden="true">✓ </span>}
+                {tNotifPrefsCard(`presets.${preset}`)}
+              </button>
+            );
+          })}
+          {activePreset === null && (
+            <span className="notification-preset-custom">
+              {tNotifPrefsCard("presets.custom")}
+            </span>
+          )}
+        </div>
+        <p className="notification-presets-help">
+          {tNotifPrefsCard(
+            `presets.${activePreset ?? "custom"}_desc` as "presets.custom_desc"
+          )}
+        </p>
+      </div>
+
       <div
         aria-label={tAria("notification_types")}
         className="notification-prefs-list"
         role="group"
       >
-        {NOTIFICATION_TYPE_KEYS.map((key) => {
-          const enabled = notificationPrefs[key];
-          const inputId = `notif-pref-${key}`;
-          const tKey = key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+        {NOTIFICATION_GROUP_KEYS.map((group) => {
+          const keys = notificationTypesInGroup(group);
+          const onCount = keys.filter((key) => notificationPrefs[key]).length;
+          const headingId = `notif-pref-group-${group}`;
           return (
-            <label
-              className="notification-prefs-row"
-              htmlFor={inputId}
-              key={key}
+            <section
+              aria-labelledby={headingId}
+              className={`notification-prefs-group notification-prefs-group-${group}`}
+              key={group}
             >
-              <input
-                checked={enabled}
-                className="notification-prefs-toggle"
-                id={inputId}
-                onChange={(event) => {
-                  const next = {
-                    ...notificationPrefs,
-                    [key]: event.target.checked,
-                  };
-                  setNotificationPrefs(next);
-                  scheduleNotificationPrefsSave(next);
-                }}
-                type="checkbox"
-              />
-              <span className="notification-prefs-copy">
-                <span className="notification-prefs-label">
-                  {tNotifPrefs(`${tKey}_label`)}
+              <div className="notification-prefs-group-head">
+                <h3 className="notification-prefs-group-title" id={headingId}>
+                  <Icon name={NOTIFICATION_GROUP_ICONS[group]} />
+                  {tNotifPrefsCard(`groups.${group}`)}
+                </h3>
+                <span className="notification-prefs-group-count">
+                  {tNotifPrefsCard("groups.count_on", {
+                    on: onCount,
+                    total: keys.length,
+                  })}
                 </span>
-                <span className="notification-prefs-description">
-                  {tNotifPrefs(`${tKey}_desc`)}
-                </span>
-                <span className="notification-prefs-example">
-                  {tNotifPrefs(`${tKey}_example`)}
-                </span>
-              </span>
-            </label>
+                {keys.length > 1 && (
+                  <span className="notification-prefs-group-actions">
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      disabled={
+                        onCount === keys.length ||
+                        notificationPrefsAutoSave.saving
+                      }
+                      onClick={() => setGroup(keys, true)}
+                      type="button"
+                    >
+                      {tNotifPrefsCard("groups.all_on")}
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      disabled={
+                        onCount === 0 || notificationPrefsAutoSave.saving
+                      }
+                      onClick={() => setGroup(keys, false)}
+                      type="button"
+                    >
+                      {tNotifPrefsCard("groups.all_off")}
+                    </button>
+                  </span>
+                )}
+              </div>
+              <p className="notification-prefs-group-desc">
+                {tNotifPrefsCard(`groups.${group}_desc`)}
+              </p>
+              {keys.map((key) => {
+                const enabled = notificationPrefs[key];
+                const inputId = `notif-pref-${key}`;
+                const tKey = key.replace(
+                  /[A-Z]/g,
+                  (m) => `_${m.toLowerCase()}`
+                );
+                return (
+                  <label
+                    className="notification-prefs-row"
+                    htmlFor={inputId}
+                    key={key}
+                  >
+                    <input
+                      checked={enabled}
+                      className="notification-prefs-toggle"
+                      id={inputId}
+                      onChange={(event) =>
+                        applyPrefs({
+                          ...notificationPrefs,
+                          [key]: event.target.checked,
+                        })
+                      }
+                      type="checkbox"
+                    />
+                    <span className="notification-prefs-copy">
+                      <span className="notification-prefs-label">
+                        {tNotifPrefs(`${tKey}_label`)}
+                      </span>
+                      <span className="notification-prefs-description">
+                        {tNotifPrefs(`${tKey}_desc`)}
+                      </span>
+                      <span className="notification-prefs-example">
+                        {tNotifPrefs(`${tKey}_example`)}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </section>
           );
         })}
       </div>
@@ -207,11 +322,7 @@ export default function NotificationPrefsSection({
                 notificationPrefs[key] === DEFAULT_NOTIFICATION_PREFS[key]
             )
           }
-          onClick={() => {
-            const next = { ...DEFAULT_NOTIFICATION_PREFS };
-            setNotificationPrefs(next);
-            scheduleNotificationPrefsSave(next);
-          }}
+          onClick={() => applyPrefs({ ...DEFAULT_NOTIFICATION_PREFS })}
           type="button"
         >
           {tNotifPrefsCard("reset_defaults")}

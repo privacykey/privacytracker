@@ -4,6 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { bareVersion } from "../../lib/app-version";
+import {
+  describeNotificationKind,
+  NOTIFICATION_GROUP_ICONS,
+  type NotificationKind,
+  notificationKindGroup,
+} from "../../lib/notification-prefs";
 import { CATEGORY_META } from "../../lib/privacy-meta";
 import type { PrivacyProfile } from "../../lib/privacy-profile";
 import {
@@ -143,26 +150,6 @@ function resolveRecentChangeDestination(
   return { href: `/apps/${n.app_id}`, headline: n.app_name };
 }
 
-// Synthetic/system notification types — rows whose primary entry carries
-// one of these type strings aren't privacy-label diffs, so the "Privacy
-// label changes only" filter hides them. Wayback imports show up here too
-// (type: 'wayback') so they get filtered out, which is the whole point of
-// the toggle the user asked for. Kept outside the component so the list
-// survives renders without getting rebuilt.
-const NON_PRIVACY_LABEL_TYPES = new Set<string>([
-  "ai_timeout",
-  "manual_apps_prompt",
-  "import_completed",
-  "wayback_resumed",
-  "wayback_stale_cleared",
-  "sync_resumed",
-  "sync_stale_cleared",
-  "policy_resumed",
-  "policy_stale_cleared",
-  "wayback", // wayback snapshot imports
-  "policy", // privacy-policy updates — still useful, but not a label change
-]);
-
 export interface StatsFlagState {
   offProfileCard: boolean;
   recentChangesFilter: boolean;
@@ -205,6 +192,8 @@ export default function StatsView({
   // Recent-change row headlines share the bell's `notifications.headlines.*`
   // namespace so a copy edit ripples to both surfaces.
   const tNotifHeadlines = useTranslations("notifications.headlines");
+  const tNotifSublines = useTranslations("notifications.sublines");
+  const tNotifKinds = useTranslations("notifications.kinds");
 
   // All-on defaults so legacy callers without a flags prop render the same
   // pre-flag stats page.
@@ -295,65 +284,66 @@ export default function StatsView({
   const [radarHasAnyPolicy, setRadarHasAnyPolicy] = useState<boolean | null>(
     null
   );
-  // Single-select filter on the Recent Changes feed. The three options
-  // are mutually-exclusive because privacy-label and accessibility are
-  // different categories on the same row — "both on" never matches
-  // anything. Modelling as a 3-way segmented toggle (All / Privacy /
-  // Accessibility) makes that exclusivity visible in the UI and removes
-  // the "empty when both on" recovery state we needed with checkboxes.
+  // Single-select filter on the Recent Changes feed, keyed by what a row
+  // is about (the same `describeNotificationKind` the bell's pills use):
   //
   //   'all'           → every recent change row.
-  //   'privacy'       → only added/removed/modified rows with
-  //                     category === 'privacy-label' (NOT accessibility,
-  //                     policy, wayback, or system).
-  //   'accessibility' → only added/removed/modified rows with
-  //                     category === 'accessibility'.
-  type RecentChangesFilter = "all" | "privacy" | "accessibility";
+  //   'privacy'       → privacy-label, privacy-policy and privacy-profile
+  //                     rows: what an app declares or does differently.
+  //   'accessibility' → rows whose every entry is an accessibility label.
+  //   'app_updates'   → App Store version updates, which on their own say
+  //                     nothing about privacy.
+  //   'activity'      → this install's own work: imports, resumed jobs,
+  //                     parser and AI warnings.
+  //
+  // Single-select because a row has exactly one kind; "both on" would
+  // never match anything.
+  type RecentChangesFilter =
+    | "all"
+    | "privacy"
+    | "accessibility"
+    | "app_updates"
+    | "activity";
   const [recentChangesFilter, setRecentChangesFilter] =
     useState<RecentChangesFilter>("all");
+
+  const recentKinds = useMemo(
+    () =>
+      new Map<string, NotificationKind>(
+        stats.recentChanges.map((n) => [
+          n.id,
+          describeNotificationKind(n.change_summary),
+        ])
+      ),
+    [stats.recentChanges]
+  );
+  const filterOf = useCallback(
+    (kind: NotificationKind): Exclude<RecentChangesFilter, "all"> =>
+      kind === "accessibility" ? "accessibility" : notificationKindGroup(kind),
+    []
+  );
+  const recentFilterCounts = useMemo(() => {
+    const counts: Record<Exclude<RecentChangesFilter, "all">, number> = {
+      privacy: 0,
+      accessibility: 0,
+      app_updates: 0,
+      activity: 0,
+    };
+    for (const kind of recentKinds.values()) {
+      counts[filterOf(kind)] += 1;
+    }
+    return counts;
+  }, [recentKinds, filterOf]);
 
   const visibleChanges = useMemo(() => {
     if (recentChangesFilter === "all") {
       return stats.recentChanges;
     }
     return stats.recentChanges.filter((n) => {
-      const first = n.change_summary?.[0];
-      if (!first) {
-        return false;
-      }
-      // System notifications never match either filter — they're not
-      // label diffs at all. Same logic for wayback-sourced entries and
-      // policy rows that previously snuck through the privacy-only
-      // filter.
-      if (first.category === "wayback-attempt") {
-        return false;
-      }
-      if (first.type && NON_PRIVACY_LABEL_TYPES.has(first.type)) {
-        return false;
-      }
-
-      const isLabelDiff =
-        first.type === "added" ||
-        first.type === "removed" ||
-        first.type === "modified";
-      if (!isLabelDiff) {
-        return false;
-      }
-
-      // Legacy rows (written before `category` existed) default to
-      // 'privacy-label' so they stay visible under the privacy filter,
-      // matching how the rest of the app treats unlabelled entries.
-      const category = first.category ?? "privacy-label";
-
-      if (recentChangesFilter === "privacy") {
-        return category === "privacy-label";
-      }
-      if (recentChangesFilter === "accessibility") {
-        return category === "accessibility";
-      }
-      return true;
+      const kind = recentKinds.get(n.id);
+      return kind !== undefined && filterOf(kind) === recentChangesFilter;
     });
-  }, [stats.recentChanges, recentChangesFilter]);
+  }, [stats.recentChanges, recentChangesFilter, recentKinds, filterOf]);
   const hiddenChangesCount = stats.recentChanges.length - visibleChanges.length;
 
   const handleRadarStatus = useCallback((status: PrivacyRadarStatus) => {
@@ -609,44 +599,55 @@ export default function StatsView({
                 className="segmented-toggle"
                 role="group"
               >
-                <button
-                  aria-pressed={recentChangesFilter === "all"}
-                  className={`segmented-toggle-btn ${recentChangesFilter === "all" ? "is-active" : ""}`}
-                  onClick={() => setRecentChangesFilter("all")}
-                  title={tFilter("all_title")}
-                  type="button"
-                >
-                  <span>{tFilter("all_label")}</span>
-                </button>
-                <button
-                  aria-pressed={recentChangesFilter === "privacy"}
-                  className={`segmented-toggle-btn ${recentChangesFilter === "privacy" ? "is-active" : ""}`}
-                  onClick={() => setRecentChangesFilter("privacy")}
-                  title={tFilter("privacy_title")}
-                  type="button"
-                >
-                  <span>{tFilter("privacy_label")}</span>
-                </button>
-                {trackAccessibility && (
-                  <button
-                    aria-pressed={recentChangesFilter === "accessibility"}
-                    className={`segmented-toggle-btn ${recentChangesFilter === "accessibility" ? "is-active" : ""}`}
-                    onClick={() => setRecentChangesFilter("accessibility")}
-                    title={tFilter("accessibility_title")}
-                    type="button"
-                  >
-                    <span>{tStats("filter_accessibility")}</span>
-                  </button>
-                )}
+                {(
+                  [
+                    "all",
+                    "privacy",
+                    ...(trackAccessibility ? (["accessibility"] as const) : []),
+                    "app_updates",
+                    "activity",
+                  ] as const
+                )
+                  // Empty optional groups stay out of the way; All and
+                  // Privacy always show, and the active one never vanishes.
+                  .filter(
+                    (id) =>
+                      id === "all" ||
+                      id === "privacy" ||
+                      id === recentChangesFilter ||
+                      recentFilterCounts[id] > 0
+                  )
+                  .map((id) => {
+                    const active = recentChangesFilter === id;
+                    return (
+                      <button
+                        aria-pressed={active}
+                        className={`segmented-toggle-btn ${active ? "is-active" : ""}`}
+                        key={id}
+                        onClick={() => setRecentChangesFilter(id)}
+                        title={tFilter(`${id}_title`)}
+                        type="button"
+                      >
+                        <span>
+                          {id === "accessibility"
+                            ? tStats("filter_accessibility")
+                            : tFilter(`${id}_label`)}
+                        </span>
+                      </button>
+                    );
+                  })}
               </div>
               <span className="recent-changes-count">
-                {visibleChanges.length} of {stats.recentChanges.length}
-                {hiddenChangesCount > 0 && (
-                  <span className="recent-changes-count-muted">
-                    {" "}
-                    · {hiddenChangesCount} hidden
-                  </span>
-                )}
+                {hiddenChangesCount > 0
+                  ? tFilter("count_with_hidden", {
+                      visible: visibleChanges.length,
+                      total: stats.recentChanges.length,
+                      hidden: hiddenChangesCount,
+                    })
+                  : tFilter("count", {
+                      visible: visibleChanges.length,
+                      total: stats.recentChanges.length,
+                    })}
               </span>
             </div>
           )}
@@ -666,34 +667,22 @@ export default function StatsView({
               <div className="empty-state-icon" style={{ marginBottom: 6 }}>
                 <Icon name="search" size={28} />
               </div>
-              {recentChangesFilter === "accessibility" ? (
-                <>
-                  <div>{tStats("empty_no_a11y_changes")}</div>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      marginTop: 4,
-                      color: "var(--text-3)",
-                    }}
-                  >
-                    Switch back to All to see privacy labels and other events.
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>{tStats("empty_no_privacy_changes")}</div>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      marginTop: 4,
-                      color: "var(--text-3)",
-                    }}
-                  >
-                    Switch back to All to see accessibility, wayback imports and
-                    other events.
-                  </div>
-                </>
-              )}
+              <div>
+                {recentChangesFilter === "accessibility"
+                  ? tStats("empty_no_a11y_changes")
+                  : recentChangesFilter === "privacy"
+                    ? tStats("empty_no_privacy_changes")
+                    : tFilter(`empty_${recentChangesFilter}`)}
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  marginTop: 4,
+                  color: "var(--text-3)",
+                }}
+              >
+                {tFilter("empty_switch_back")}
+              </div>
             </div>
           ) : (
             /* Scrollable body. Keeps the Recent Changes panel's footprint
@@ -714,12 +703,47 @@ export default function StatsView({
                   | string
                   | undefined;
                 const isSynthetic = href.startsWith("/dashboard/");
+                const kind =
+                  recentKinds.get(n.id) ??
+                  describeNotificationKind(n.change_summary);
+                const group = notificationKindGroup(kind);
+                const first = n.change_summary[0];
+                // An app update is not a change to count: say which
+                // version instead of "1 change · …", as the bell does.
                 const descLine =
-                  isSynthetic && n.change_summary[0]?.description
-                    ? n.change_summary[0].description
-                    : `${tStats("n_changes", { count: n.change_summary.length })}${n.change_summary[0] ? ` · ${n.change_summary[0].description}` : ""}`;
+                  kind === "version_update"
+                    ? first?.previousVersion && first?.currentVersion
+                      ? tNotifSublines("version_update", {
+                          previous: bareVersion(first.previousVersion),
+                          current: bareVersion(first.currentVersion),
+                        })
+                      : (first?.description ??
+                        tNotifSublines("version_update_default"))
+                    : // Same rule as the bell: label diffs are counted;
+                      // a policy event, a profile mismatch, a rating
+                      // change or a system notice is one sentence.
+                      (kind === "privacy_labels" ||
+                          kind === "accessibility" ||
+                          kind === "system") &&
+                        !isSynthetic
+                      ? first
+                        ? tNotifSublines("n_changes_with_first", {
+                            count: n.change_summary.length,
+                            first: first.description,
+                          })
+                        : tNotifSublines("n_changes", {
+                            count: n.change_summary.length,
+                          })
+                      : (first?.description ??
+                        tStats("n_changes", {
+                          count: n.change_summary.length,
+                        }));
                 return (
-                  <Link className="recent-change-row" href={href} key={n.id}>
+                  <Link
+                    className={`recent-change-row recent-change-group-${group}`}
+                    href={href}
+                    key={n.id}
+                  >
                     {n.iconUrl ? (
                       <Image
                         alt={n.app_name}
@@ -751,7 +775,13 @@ export default function StatsView({
                       </div>
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="recent-change-app">{headline}</div>
+                      <div className="recent-change-app">
+                        {headline}
+                        <span className={`notif-kind notif-kind-${kind}`}>
+                          <Icon name={NOTIFICATION_GROUP_ICONS[group]} />
+                          {tNotifKinds(kind)}
+                        </span>
+                      </div>
                       <div className="recent-change-desc">{descLine}</div>
                     </div>
                     <div className="recent-change-date">

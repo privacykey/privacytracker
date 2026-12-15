@@ -194,6 +194,24 @@ fn summary_body(change_summary: &serde_json::Value) -> String {
             if all_policy {
                 return "Privacy policy text changed".to_string();
             }
+            // An age-rating change rides on the label diff but is not a
+            // privacy change: the bell labels it "Age rating", so the toast
+            // says what changed rather than counting it as a label.
+            let all_age_rating = !rows.is_empty()
+                && rows
+                    .iter()
+                    .all(|r| r.get("category").and_then(Value::as_str) == Some("age-rating"));
+            if all_age_rating {
+                if let Some(text) = first
+                    .and_then(|r| r.get("description"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|d| !d.is_empty())
+                {
+                    return text.to_string();
+                }
+                return "Age rating changed".to_string();
+            }
             match rows.len() {
                 0 => "New notification".to_string(),
                 1 => "1 privacy label change detected".to_string(),
@@ -253,6 +271,24 @@ mod summary_body_tests {
             "description": "Privacy policy text changed at example.com."
         }]));
         assert_eq!(body, "Privacy policy text changed");
+    }
+
+    #[test]
+    fn an_age_rating_change_reads_as_its_description_not_a_label_count() {
+        let body = summary_body(&json!([{
+            "type": "modified",
+            "category": "age-rating",
+            "description": "Age rating changed from 4+ to 12+"
+        }]));
+        assert_eq!(body, "Age rating changed from 4+ to 12+");
+        let bare = summary_body(&json!([{ "type": "modified", "category": "age-rating" }]));
+        assert_eq!(bare, "Age rating changed");
+        // Mixed with a label diff, the row is still counted as label changes.
+        let mixed = summary_body(&json!([
+            { "type": "added", "category": "privacy-label", "description": "a" },
+            { "type": "modified", "category": "age-rating", "description": "b" }
+        ]));
+        assert_eq!(mixed, "2 privacy label changes detected");
     }
 
     #[test]

@@ -1911,7 +1911,7 @@
     "export_json": "导出 JSON",
     "subs": {
       "most_collected": "有多少个应用在收集每种类型的数据",
-      "recent_changes": "检测到的最新隐私标签更新",
+      "recent_changes": "隐私变更、应用更新和活动，按类别标注",
       "accessibility_features": "你跟踪的应用中的覆盖情况",
       "privacy_heatmap": "所有跟踪应用与 Apple 公开的所有类别的对照。单元格颜色 = 该应用收集此类别时最严重的方式。",
       "change_timeline": "随时间添加 / 移除 / 修改的隐私标签和政策更新。可选预设或自定义区间。",
@@ -1925,11 +1925,20 @@
     "filter": {
       "aria": "筛选最近变化",
       "all_label": "全部",
-      "all_title": "显示所有最近变化，包括隐私标签、无障碍、政策事件和系统通知。",
+      "all_title": "显示所有最近记录：隐私变更、应用更新和活动。",
       "privacy_label": "隐私",
-      "privacy_title": "仅显示新增/移除/修改的隐私标签。隐藏无障碍更新、隐私政策事件、Wayback 导入和系统通知。",
+      "privacy_title": "显示隐私标签、隐私政策和隐私偏好的变更。隐藏应用更新和活动通知。",
       "accessibility_label": "无障碍",
-      "accessibility_title": "仅显示新增/移除的无障碍标签。隐藏隐私标签差异、政策事件和系统通知。"
+      "accessibility_title": "仅显示新增/移除的无障碍标签。隐藏隐私标签差异、政策事件和系统通知。",
+      "app_updates_label": "应用更新",
+      "app_updates_title": "仅显示 App Store 版本更新。更新本身不是隐私变更。",
+      "activity_label": "活动",
+      "activity_title": "显示导入、恢复的后台任务，以及解析器或 AI 警告。",
+      "empty_app_updates": "最近列表中没有应用更新。",
+      "empty_activity": "最近列表中没有活动通知。",
+      "empty_switch_back": "切换回“全部”以查看所有类型的记录。",
+      "count": "{visible}/{total}",
+      "count_with_hidden": "{visible}/{total} · {hidden} 条已隐藏"
     },
     "panels": {
       "most_collected": "收集最多的数据",
@@ -1958,7 +1967,7 @@
     "empty_no_changes": "自首次扫描以来没有标签变化。",
     "empty_no_changes_sub": "下次同步后，新的标签变化会显示在这里。",
     "empty_no_a11y_changes": "最近的更新中没有无障碍标签的变化。",
-    "empty_no_privacy_changes": "最近的更新中没有隐私标签的变化。",
+    "empty_no_privacy_changes": "最近列表中没有隐私变更。",
     "empty_no_apps_evaluated": "尚未评估任何应用。",
     "yesterday": "昨天",
     "today": "今天",
@@ -2682,7 +2691,7 @@
   },
   "notification_prefs": {
     "label_changes_label": "应用标签变化",
-    "label_changes_desc": "当追踪的应用在 App Store 添加、移除或更改隐私标签时。",
+    "label_changes_desc": "当追踪的应用在 App Store 添加、移除或更改隐私标签或年龄分级时。",
     "label_changes_example": "例如：\"Instagram 现在收集健康与健身数据（与你关联）。\"",
     "profile_mismatch_label": "隐私档案不一致",
     "profile_mismatch_desc": "当追踪的应用开始以超出你的隐私档案允许的层级收集数据时。",
@@ -2725,6 +2734,7 @@
     "mute_settings_link": "全部通知设置 →",
     "kinds": {
       "version_update": "应用更新",
+      "age_rating": "年龄分级",
       "privacy_labels": "隐私标签",
       "privacy_policy": "隐私政策",
       "accessibility": "无障碍",
@@ -2789,7 +2799,14 @@
       "n_changes": "检测到 {count} 项变化",
       "version_update": "已从 v{previous} 更新到 v{current}",
       "version_update_default": "App Store 发布了新版本。"
-    }
+    },
+    "groups": {
+      "privacy": "隐私变更",
+      "app_updates": "应用更新",
+      "activity": "活动"
+    },
+    "group_filter_aria": "显示以下类别的通知",
+    "group_filter_all": "全部"
   },
   "changelog_page": {
     "title": "变更日志",
@@ -4548,7 +4565,32 @@
       "quiet_hours_save": "保存免打扰时段",
       "quiet_hours_clear": "清除",
       "quiet_hours_toast_saved": "免打扰时段已保存",
-      "quiet_hours_task_label_saved": "免打扰时段已更新"
+      "quiet_hours_task_label_saved": "免打扰时段已更新",
+      "presets_aria": "通知预设",
+      "presets_label": "快速设置",
+      "presets": {
+        "recommended": "推荐",
+        "recommended_desc": "隐私标签变更、隐私偏好不符和活动通知。隐私政策更新和应用版本更新保持关闭。",
+        "privacy_only": "仅隐私变更",
+        "privacy_only_desc": "只通知应用声明内容的变化：隐私标签、隐私政策和隐私偏好不符。不包括应用更新、导入或后台任务通知。",
+        "privacy_and_updates": "隐私变更 + 应用更新",
+        "privacy_and_updates_desc": "所有隐私变更，以及应用在 App Store 发布新版本时的通知。不包括导入或后台任务通知。",
+        "everything": "全部",
+        "everything_desc": "所有通知类型，包括导入、后台任务和警告。",
+        "custom": "自定义",
+        "custom_desc": "你自己的组合。选择一个预设来替换它，或调整下面的开关。"
+      },
+      "groups": {
+        "privacy": "隐私变更",
+        "privacy_desc": "应用声明或行为发生了变化：隐私标签、隐私政策，或与你的隐私偏好的匹配情况。",
+        "app_updates": "应用更新",
+        "app_updates_desc": "Apple 发布了应用的新版本。更新本身并不代表隐私变化；开启后可将版本发布与标签变更对照查看。",
+        "activity": "活动与维护",
+        "activity_desc": "本安装自身的工作：导入、恢复的后台任务，以及标签解析器或 AI 摘要的警告。",
+        "count_on": "已开启 {on}/{total}",
+        "all_on": "全部开启",
+        "all_off": "全部关闭"
+      }
     },
     "schedule": {
       "manual_label": "手动",

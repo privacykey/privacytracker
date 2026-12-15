@@ -14,6 +14,16 @@ Going forward, changes are recorded here as they land.
 
 ### Added
 
+- Notifications now separate privacy changes from app updates and from
+  the app's own activity. Every row in the bell and in the Stats page's
+  Recent Changes is labelled by kind (for example "Privacy labels" or
+  "App update"), privacy changes get a highlighted edge, and both lists
+  can be filtered to Privacy changes, App updates or Activity. An app
+  update now shows the version it moved to instead of counting as
+  "1 change". Settings → Notifications groups its switches the same way,
+  with All on / All off per group and quick presets: Recommended, Privacy
+  changes only, Privacy + app updates, and Everything. The bell's Mute
+  panel uses the same groups.
 - The Wayback history import finds more of an app's history, in the
   desktop app and the Docker image. It now looks up the US App Store page
   first whatever storefront the app was added from, because privacy labels

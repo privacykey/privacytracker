@@ -288,6 +288,7 @@ export function classifyNotificationType(
  */
 export type NotificationKind =
   | "version_update"
+  | "age_rating"
   | "privacy_labels"
   | "privacy_policy"
   | "accessibility"
@@ -340,6 +341,11 @@ export function describeNotificationKind(
   if (entries.every((e) => e?.category === "accessibility")) {
     return "accessibility";
   }
+  // An App Store age-rating change rides on the same diff as label changes
+  // but says nothing about privacy, so a rating-only row is its own kind.
+  if (entries.every((e) => e?.category === "age-rating")) {
+    return "age_rating";
+  }
   return "privacy_labels";
 }
 
@@ -372,4 +378,130 @@ export function filterNotificationsByPrefs<
     }
   }
   return { hiddenUnread, visible, visibleUnread };
+}
+
+/**
+ * The three things a notification can be about, as the user thinks of
+ * them. A privacy change is something an app now declares or does
+ * differently; an app update is Apple shipping a new version, which says
+ * nothing about privacy on its own; activity is this install's own work
+ * (imports, background jobs, parser and AI warnings). Settings, the bell
+ * and the Stats feed all group and filter by these, so an app update can
+ * never sit in a list looking like a privacy change.
+ */
+export const NOTIFICATION_GROUP_KEYS = [
+  "privacy",
+  "app_updates",
+  "activity",
+] as const;
+
+export type NotificationGroup = (typeof NOTIFICATION_GROUP_KEYS)[number];
+
+export const NOTIFICATION_TYPE_GROUP: Record<
+  NotificationTypeKey,
+  NotificationGroup
+> = {
+  labelChanges: "privacy",
+  profileMismatch: "privacy",
+  policyUpdates: "privacy",
+  versionUpdates: "app_updates",
+  importCompleted: "activity",
+  manualAppsPrompt: "activity",
+  aiTimeout: "activity",
+  jobResumed: "activity",
+  parserFallthrough: "activity",
+};
+
+/**
+ * Line icon per group (names from `app/components/icons/icon-paths.ts`),
+ * always rendered beside a text label and decorative (`aria-hidden`), so a
+ * group reads without relying on colour. Kept as plain names so this
+ * module stays free of React.
+ */
+export const NOTIFICATION_GROUP_ICONS = {
+  privacy: "shield",
+  app_updates: "package",
+  activity: "activity",
+} as const satisfies Record<NotificationGroup, string>;
+
+/** The switches in a group, in `NOTIFICATION_TYPE_KEYS` order. */
+export function notificationTypesInGroup(
+  group: NotificationGroup
+): NotificationTypeKey[] {
+  return NOTIFICATION_TYPE_KEYS.filter(
+    (key) => NOTIFICATION_TYPE_GROUP[key] === group
+  );
+}
+
+const KIND_GROUP: Record<NotificationKind, NotificationGroup> = {
+  privacy_labels: "privacy",
+  privacy_policy: "privacy",
+  accessibility: "privacy",
+  profile_mismatch: "privacy",
+  version_update: "app_updates",
+  // A store-listing change like a new version, not a privacy change. Its
+  // switch is still `labelChanges` (`classifyNotificationType`), because
+  // the rating rides on the label diff; only its grouping differs.
+  age_rating: "app_updates",
+  import: "activity",
+  unmatched: "activity",
+  ai_timeout: "activity",
+  job_resumed: "activity",
+  parser_warning: "activity",
+  system: "activity",
+};
+
+/** Which group a bell / Recent Changes row belongs to. */
+export function notificationKindGroup(
+  kind: NotificationKind
+): NotificationGroup {
+  return KIND_GROUP[kind];
+}
+
+/**
+ * Whole-set shortcuts for Settings → Notifications. Every preset names a
+ * value for every type, so `matchNotificationPreset` can show which one is
+ * active and any single edit reads as "Custom". `recommended` is the
+ * shipped defaults by construction, so it can never drift from them.
+ */
+export const NOTIFICATION_PRESET_KEYS = [
+  "recommended",
+  "privacy_only",
+  "privacy_and_updates",
+  "everything",
+] as const;
+
+export type NotificationPresetKey = (typeof NOTIFICATION_PRESET_KEYS)[number];
+
+function presetFromGroups(
+  on: ReadonlySet<NotificationGroup>
+): Record<NotificationTypeKey, boolean> {
+  const out = {} as Record<NotificationTypeKey, boolean>;
+  for (const key of NOTIFICATION_TYPE_KEYS) {
+    out[key] = on.has(NOTIFICATION_TYPE_GROUP[key]);
+  }
+  return out;
+}
+
+export const NOTIFICATION_PRESETS: Record<
+  NotificationPresetKey,
+  Record<NotificationTypeKey, boolean>
+> = {
+  recommended: { ...DEFAULT_NOTIFICATION_PREFS },
+  privacy_only: presetFromGroups(new Set(["privacy"])),
+  privacy_and_updates: presetFromGroups(new Set(["privacy", "app_updates"])),
+  everything: presetFromGroups(new Set(NOTIFICATION_GROUP_KEYS)),
+};
+
+/** The preset `prefs` equals exactly, or null for a custom mix. */
+export function matchNotificationPreset(
+  prefs: Record<NotificationTypeKey, boolean>
+): NotificationPresetKey | null {
+  for (const preset of NOTIFICATION_PRESET_KEYS) {
+    const values = NOTIFICATION_PRESETS[preset];
+    if (NOTIFICATION_TYPE_KEYS.every((key) => prefs[key] === values[key])) {
+      return preset;
+    }
+  }
+  return null;
 }
