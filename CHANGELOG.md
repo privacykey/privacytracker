@@ -14,8 +14,8 @@ Going forward, changes are recorded here as they land.
 
 ### Added
 
-- Privacy-policy summaries can be written by the model in your MCP client
-  (Claude Desktop, ChatGPT, Cursor and others) instead of an AI provider
+- Privacy-policy summaries can be written by the model in a desktop MCP
+  client (Claude Desktop, Cursor, VS Code and others) instead of an AI provider
   you hold an API key for. Turn on "Summarise with your MCP client" in
   Settings → AI summaries and set up
   [pt-mcp](https://github.com/privacykey/pt-mcp) with

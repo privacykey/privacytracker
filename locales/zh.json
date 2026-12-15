@@ -4854,7 +4854,7 @@
       },
       "mcp": {
         "title": "用你的 MCP 客户端生成摘要",
-        "desc": "让 MCP 客户端（Claude Desktop、ChatGPT、Cursor 等）中的模型撰写政策摘要，无需 API 密钥。privacytracker 仍负责抓取每份政策；客户端读取文本、撰写摘要并发回。可与上方任意 AI 服务方并用，且只处理仍在等待摘要的政策。",
+        "desc": "让桌面 MCP 客户端（Claude Desktop、Cursor、VS Code 等）中的模型撰写政策摘要，无需 API 密钥。privacytracker 仍负责抓取每份政策；客户端读取文本、撰写摘要并发回。可与上方任意 AI 服务方并用，且只处理仍在等待摘要的政策。",
         "toggle_label": "接收我的 MCP 客户端发送的政策摘要",
         "toggle_help_off": "已关闭：MCP 客户端无法读取队列或发送摘要。",
         "waiting": "{count, plural, =0 {没有等待摘要的政策。} other {有 # 份政策正在等待摘要。}}",

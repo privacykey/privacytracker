@@ -4854,7 +4854,7 @@
       },
       "mcp": {
         "title": "Summarise with your MCP client",
-        "desc": "Let the model in your MCP client (Claude Desktop, ChatGPT, Cursor and others) write policy summaries, without an API key. privacytracker still fetches each policy; the client reads the text, writes the summary and sends it back. Works beside any provider above, and only for policies still waiting for a summary.",
+        "desc": "Let the model in a desktop MCP client (Claude Desktop, Cursor, VS Code and others) write policy summaries, without an API key. privacytracker still fetches each policy; the client reads the text, writes the summary and sends it back. Works beside any provider above, and only for policies still waiting for a summary.",
         "toggle_label": "Accept policy summaries from my MCP client",
         "toggle_help_off": "Off: MCP clients cannot read the queue or send summaries.",
         "waiting": "{count, plural, =0 {No policies are waiting for a summary.} one {# policy is waiting for a summary.} other {# policies are waiting for a summary.}}",
