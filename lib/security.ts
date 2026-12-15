@@ -202,38 +202,50 @@ function hostMatches(host: string, pattern: string): boolean {
 }
 
 /**
- * Resolve a hostname to all of its A / AAAA records and confirm none of them
- * land in a private range. Used by `safeFetch({ resolveAndCheck: true })` to
- * close the DNS-rebinding gap that a syntactic URL check cannot catch.
+ * What resolving a hostname said: every A / AAAA record public, at least
+ * one in a private range, or no answer at all (the lookup failed or came
+ * back empty). The last two used to share one error message, so a site
+ * that was simply unreachable read as a blocked private address.
  */
-export async function hostResolvesToPublic(hostname: string): Promise<boolean> {
+export type HostResolution = "public" | "private" | "unresolved";
+
+export async function resolveHost(hostname: string): Promise<HostResolution> {
   // IP literals: we already validated upstream.
   const host = hostname.toLowerCase();
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
-    return !isPrivateIpv4(host);
+    return isPrivateIpv4(host) ? "private" : "public";
   }
   if (host.includes(":")) {
-    return !isPrivateIpv6(host);
+    return isPrivateIpv6(host) ? "private" : "public";
   }
 
   try {
     const records = await dns.lookup(hostname, { all: true, verbatim: true });
     if (records.length === 0) {
-      return false;
+      return "unresolved";
     }
     for (const record of records) {
       if (record.family === 4 && isPrivateIpv4(record.address)) {
-        return false;
+        return "private";
       }
       if (record.family === 6 && isPrivateIpv6(record.address)) {
-        return false;
+        return "private";
       }
     }
-    return true;
+    return "public";
   } catch {
     // DNS failure: surface upstream rather than silently allow.
-    return false;
+    return "unresolved";
   }
+}
+
+/**
+ * Resolve a hostname to all of its A / AAAA records and confirm none of them
+ * land in a private range. Used by `safeFetch({ resolveAndCheck: true })` to
+ * close the DNS-rebinding gap that a syntactic URL check cannot catch.
+ */
+export async function hostResolvesToPublic(hostname: string): Promise<boolean> {
+  return (await resolveHost(hostname)) === "public";
 }
 
 /**
@@ -284,9 +296,17 @@ async function assertResolvedHostAllowed(
     }
     return;
   }
-  if (!(await hostResolvesToPublic(hostname))) {
+  // Two messages, mirrored by `preflight` in core/src/outbound.rs: the
+  // History timeline tells "couldn't be reached" from "private address"
+  // by them (lib/policy-event-copy.ts), and the Wayback import reads both
+  // as an outage (lib/wayback.ts `DNS_FAILURE`).
+  const resolution = await resolveHost(hostname);
+  if (resolution === "unresolved") {
+    throw new Error(`Could not resolve host ${hostname}`);
+  }
+  if (resolution === "private") {
     throw new Error(
-      `Blocked URL: host ${hostname} did not resolve to a public address`
+      `Blocked URL: host ${hostname} resolves to a private address`
     );
   }
 }

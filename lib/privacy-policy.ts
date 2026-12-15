@@ -2364,11 +2364,20 @@ async function resolveWaybackUrl(originalUrl: string): Promise<string | null> {
   return null;
 }
 
-function isRetryableFetchError(error: unknown): boolean {
+// The resolve gate's refusals (`assertResolvedHostAllowed` in
+// lib/security.ts). Another user agent or the Wayback fallback cannot fix
+// either, and the fallback would send a refused URL to archive.org.
+const RESOLVE_GATE_REFUSAL =
+  /^(?:Could not resolve host \S+|Blocked URL: host \S+ resolves to a private address)$/;
+
+export function isRetryableFetchError(error: unknown): boolean {
   if (!error) {
     return false;
   }
   const message = error instanceof Error ? error.message : String(error);
+  if (RESOLVE_GATE_REFUSAL.test(message)) {
+    return false;
+  }
   // Retryable: timeouts, connection resets, DNS issues, TLS hiccups, and the 403-family statuses we threw above.
   return /HTTP (401|403|405|406|429|451|503)|timeout|aborted|network|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT/i.test(
     message

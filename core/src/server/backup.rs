@@ -826,6 +826,19 @@ pub(super) fn restore_backup(
             }
             total_rows += n;
         }
+        // `UNFLAG_NON_CHANGE_POLICY_ROWS_SQL`, as Node's restore runs it:
+        // an older backup carries the pre-fix flags on failed rescrapes and
+        // first downloads. On the connection, not the Writer, because Node
+        // runs it through exec, which its recorder does not see; a failure
+        // costs only this statement.
+        if let Err(e) =
+            cx.w.conn
+                .execute_batch(crate::db::UNFLAG_NON_CHANGE_POLICY_ROWS_SQL)
+        {
+            crate::server::diag::log_warn(format!(
+                "[backup] unflagging non-change policy rows failed: {e}"
+            ));
+        }
         let violations = foreign_key_violations(cx.w.conn).map_err(|e| e.to_string())?;
         if violations > 0 {
             return Err(format!(

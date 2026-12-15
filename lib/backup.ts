@@ -26,7 +26,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isDatabaseWorkLive } from "./database-work";
-import db from "./db";
+import db, { UNFLAG_NON_CHANGE_POLICY_ROWS_SQL } from "./db";
 import { recordAudit, sanitizePolicyUrl } from "./security";
 
 export const CURRENT_BACKUP_VERSION = 1;
@@ -596,6 +596,20 @@ export function restoreBackup(
           blocked.push({ name, rows: rejected });
         }
         totalRows += n;
+      }
+
+      // A backup from before the policy-event fix carries the flag that
+      // writer set on failed rescrapes and first downloads; clear it as the
+      // open-time repair does, or they read as changes until the next boot.
+      // Through exec, not prepare: it is maintenance, not part of the
+      // recorded restore. A failure costs only this statement.
+      try {
+        db.exec(UNFLAG_NON_CHANGE_POLICY_ROWS_SQL);
+      } catch (error) {
+        console.warn(
+          "[backup] unflagging non-change policy rows failed:",
+          error
+        );
       }
 
       // Final integrity check — if any FK is dangling this throws, which

@@ -177,6 +177,19 @@ pub fn classify_network_error(message: &str) -> (Option<&'static str>, Vec<Strin
 
 /// `isRetryableFetchError`.
 pub fn is_retryable_fetch_error(message: &str) -> bool {
+    // The resolve gate's refusals (`preflight` in outbound.rs), as
+    // `RESOLVE_GATE_REFUSAL` in lib/privacy-policy.ts: another user agent or
+    // the Wayback fallback cannot fix either, and the fallback would send a
+    // refused URL to archive.org.
+    static GATE: OnceLock<Regex> = OnceLock::new();
+    if GATE
+        .get_or_init(|| {
+            re(r"^(?:Could not resolve host \S+|Blocked URL: host \S+ resolves to a private address)$")
+        })
+        .is_match(message)
+    {
+        return false;
+    }
     static RETRYABLE: OnceLock<Regex> = OnceLock::new();
     RETRYABLE
         .get_or_init(|| {
@@ -192,6 +205,12 @@ mod tests {
     #[test]
     fn classifiers_follow_node() {
         assert!(is_retryable_fetch_error("HTTP 403 fetching privacy policy"));
+        assert!(!is_retryable_fetch_error(
+            "Blocked URL: host intranet.example resolves to a private address"
+        ));
+        assert!(!is_retryable_fetch_error(
+            "Could not resolve host example.invalid"
+        ));
         assert!(!is_retryable_fetch_error(
             "HTTP 404 fetching privacy policy"
         ));
