@@ -65,8 +65,12 @@ export function isWaybackUnavailableError(
 
 /** What a fired `AbortSignal.timeout` rejects with. */
 const TIMEOUT_MESSAGE = "The operation was aborted due to timeout";
+// The resolve gate's two refusals (lib/security.ts), and the single message
+// it gave both before they were split. A host that resolves to a private
+// address is how a DNS sinkhole or captive portal answers, so it is an
+// outage here too, as it always was.
 const DNS_FAILURE =
-  /^Blocked URL: host \S+ did not resolve to a public address$/;
+  /^(?:Could not resolve host \S+|Blocked URL: host \S+ (?:did not resolve to a public address|resolves to a private address))$/;
 
 /**
  * A request to archive.org that failed below HTTP — the connection refused

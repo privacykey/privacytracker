@@ -66,8 +66,13 @@ impl Unavailable {
     pub fn transport(error: &str, endpoint: &str) -> Option<Self> {
         static DNS: OnceLock<Regex> = OnceLock::new();
         let dns = DNS.get_or_init(|| {
-            Regex::new(r"^Blocked URL: host \S+ did not resolve to a public address$")
-                .expect("static regex")
+            // The resolve gate's two refusals (`preflight` in outbound.rs)
+            // and the one message it gave both before they were split; a
+            // private answer is a sinkhole or captive portal, an outage too.
+            Regex::new(
+                r"^(?:Could not resolve host \S+|Blocked URL: host \S+ (?:did not resolve to a public address|resolves to a private address))$",
+            )
+            .expect("static regex")
         });
         let label = match error {
             "fetch failed" => "refused the connection",
@@ -697,14 +702,28 @@ mod tests {
     fn transport_failures_are_unavailable_and_nothing_else_is() {
         // What the transport reports for each, as Node's undici does.
         for (error, message) in [
-            ("fetch failed", "archive.org refused the connection for CDX index"),
-            ("terminated", "archive.org dropped the connection for CDX index"),
+            (
+                "fetch failed",
+                "archive.org refused the connection for CDX index",
+            ),
+            (
+                "terminated",
+                "archive.org dropped the connection for CDX index",
+            ),
             (
                 "The operation was aborted due to timeout",
                 "archive.org timed out for CDX index",
             ),
             (
                 "Blocked URL: host web.archive.org did not resolve to a public address",
+                "archive.org could not be resolved for CDX index",
+            ),
+            (
+                "Could not resolve host web.archive.org",
+                "archive.org could not be resolved for CDX index",
+            ),
+            (
+                "Blocked URL: host web.archive.org resolves to a private address",
                 "archive.org could not be resolved for CDX index",
             ),
         ] {

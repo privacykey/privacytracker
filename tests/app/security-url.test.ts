@@ -66,7 +66,7 @@ test("safeFetch keeps unit tests offline while preserving explicit DNS checks", 
           maxBytes: 32,
           resolveAndCheck: true,
         }),
-      /did not resolve to a public address/
+      /Could not resolve host example\.invalid/
     );
   } finally {
     global.fetch = originalFetch;

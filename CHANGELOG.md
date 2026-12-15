@@ -143,6 +143,17 @@ Going forward, changes are recorded here as they land.
 
 ### Fixed
 
+- A failed privacy-policy rescrape, or a policy's first download, no longer
+  shows in "What's changed since you last checked" as a change to review.
+  Newer versions already stopped flagging these, but rows recorded before
+  that fix kept their flag; they are now cleared when the app starts.
+- A failed privacy-policy check reads in plain language on the History
+  timeline: "Couldn't check the privacy policy at example.com. The site
+  couldn't be reached. We'll try again at the next sync." It used to show the
+  raw error, "Blocked URL: host … did not resolve to a public address", which
+  looked like a security block. That error was also given when the site's
+  address simply couldn't be looked up, for instance while offline; a lookup
+  failure and an address on a private network now get different messages.
 - The Settings sidebar keeps its place and your search when you switch
   groups. Selecting a section no longer sends you back to the top first
   or pulls you back after you start scrolling.

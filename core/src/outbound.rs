@@ -473,19 +473,31 @@ impl Fetcher for PublicHttp {
         })
     }
 }
+/// The resolve gate, as `assertResolvedHostAllowed` in lib/security.ts:
+/// a lookup that fails or answers nothing, and one that answers a private
+/// address, are refused with different messages. The History timeline tells
+/// "couldn't be reached" from "private address" by them, and the Wayback
+/// import reads both as an outage.
 async fn preflight(u: &Url) -> Result<(), String> {
     let host = u.host_str().unwrap();
     if let Ok(ip) = bare(host).parse::<IpAddr>() {
         if !is_private(ip) {
             return Ok(());
         }
-    } else if let Ok(addrs) = tokio::net::lookup_host((host, 0)).await {
-        if allowed_answers(&addrs.collect::<Vec<_>>()) {
+    } else {
+        let addrs = match tokio::net::lookup_host((host, 0)).await {
+            Ok(addrs) => addrs.collect::<Vec<_>>(),
+            Err(_) => Vec::new(),
+        };
+        if addrs.is_empty() {
+            return Err(format!("Could not resolve host {host}"));
+        }
+        if allowed_answers(&addrs) {
             return Ok(());
         }
     }
     Err(format!(
-        "Blocked URL: host {host} did not resolve to a public address"
+        "Blocked URL: host {host} resolves to a private address"
     ))
 }
 /// `hostResolvesToMetadata`, the preflight under `allowPrivateHosts`: an
@@ -885,5 +897,23 @@ mod tests {
         assert!(preflight(&Url::parse("http://127.0.0.1/").unwrap())
             .await
             .is_err());
+    }
+    /// The resolve gate's two refusals, as `assertResolvedHostAllowed`:
+    /// the History timeline and the policy fetch's retry rule tell them
+    /// apart by these exact messages.
+    #[tokio::test]
+    async fn preflight_tells_a_failed_lookup_from_a_private_address() {
+        assert_eq!(
+            preflight(&Url::parse("http://10.0.0.5/privacy").unwrap())
+                .await
+                .unwrap_err(),
+            "Blocked URL: host 10.0.0.5 resolves to a private address"
+        );
+        assert_eq!(
+            preflight(&Url::parse("https://example.invalid/privacy").unwrap())
+                .await
+                .unwrap_err(),
+            "Could not resolve host example.invalid"
+        );
     }
 }

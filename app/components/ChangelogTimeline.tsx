@@ -14,6 +14,7 @@ import {
   formatDate as formatDateWithMode,
 } from "../../lib/date-format";
 import { useDateFormat } from "../../lib/date-format-hook";
+import { describePolicyFailure } from "../../lib/policy-event-copy";
 import { scrollPulse } from "../../lib/scroll-pulse";
 import {
   type FoldedRun,
@@ -1366,6 +1367,42 @@ function TimelineSnapshotItem({
                 : undefined;
 
               const isPolicyError = isPolicyEntry && c.policy_event === "error";
+              // A failed check renders from what it says rather than the
+              // stored English (lib/policy-event-copy.ts), so the raw
+              // resolver error never reads like a security block.
+              const policyFailure = isPolicyError
+                ? describePolicyFailure(c)
+                : null;
+              let policyFailureTitle: string | null = null;
+              let policyFailureReason: string | null = null;
+              if (policyFailure) {
+                const host = policyFailure.host;
+                if (policyFailure.kind === "unusable") {
+                  policyFailureTitle = host
+                    ? tCt("policy_check_unusable_title", { host })
+                    : tCt("policy_check_unusable_title_no_host");
+                } else {
+                  policyFailureTitle = host
+                    ? tCt("policy_check_failed_title", { host })
+                    : tCt("policy_check_failed_title_no_host");
+                  if (policyFailure.reason === "unreachable") {
+                    policyFailureReason = tCt(
+                      "policy_check_reason_unreachable"
+                    );
+                  } else if (policyFailure.reason === "private_address") {
+                    policyFailureReason = tCt(
+                      "policy_check_reason_private_address"
+                    );
+                  } else if (policyFailure.reason === "timeout") {
+                    policyFailureReason = tCt("policy_check_reason_timeout");
+                  }
+                }
+              }
+              const detailText =
+                policyFailureReason ??
+                (c.details && c.details.length > 0
+                  ? c.details.join(", ")
+                  : null);
               const isWaybackFailed =
                 isWaybackAttempt && c.wayback_event === "save_now_failed";
               const showDiffToggle = hasVersion && c.policy_event === "changed";
@@ -1432,10 +1469,10 @@ function TimelineSnapshotItem({
                             });
                           }
                         }
-                        return c.description;
+                        return policyFailureTitle ?? c.description;
                       })()}
                     </div>
-                    {c.details && c.details.length > 0 && (
+                    {detailText && (
                       <div
                         style={{
                           color: "var(--text-3)",
@@ -1443,7 +1480,7 @@ function TimelineSnapshotItem({
                           marginTop: 2,
                         }}
                       >
-                        {c.details.join(", ")}
+                        {detailText}
                       </div>
                     )}
                     {isWaybackAttempt && c.save_now_url && (

@@ -77,7 +77,7 @@ test("safeFetch allows a host resolving to loopback when allowPrivateHosts is se
 // Finding #2 — webhook deliveries route through safeFetch
 // ─────────────────────────────────────────────
 
-test("webhook delivery is rejected when the host does not resolve to a public address", async () => {
+test("webhook delivery is rejected when the host does not resolve", async () => {
   // Force the DNS-rebinding check on (the test harness disables it by default
   // to stay offline). example.invalid is guaranteed NXDOMAIN, so the
   // resolve-time check rejects it — proving webhook POSTs now go through
@@ -96,7 +96,10 @@ test("webhook delivery is rejected when the host does not resolve to a public ad
       "generic"
     );
     assert.equal(result.ok, false);
-    assert.match(result.detail ?? "", /did not resolve to a public address/);
+    assert.match(
+      result.detail ?? "",
+      /Could not resolve host example\.invalid/
+    );
     // Critically: we never issued the outbound POST.
     assert.equal(fetchCalls, 0);
   } finally {
@@ -315,7 +318,7 @@ test("assertUrlSafeToFetch requires a public resolution when allowPrivateHosts i
       assertUrlSafeToFetch("https://example.invalid/hook", {
         resolveAndCheck: true,
       }),
-    /did not resolve to a public address/
+    /Could not resolve host example\.invalid/
   );
 });
 

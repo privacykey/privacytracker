@@ -1133,6 +1133,42 @@ try {
   console.warn("[db] repairing imported policy statuses failed:", error);
 }
 
+// Before the policy-event fix, appendPolicyChangeEntry flagged `first` and
+// `error` rows (changes_detected = 1) as well as `changed`, so a failed
+// rescrape or a first download sat in the review panel, the grid's pending
+// dot and triage as a "change" to the policy. The writer now flags only a
+// `changed` event; this unflags the rows written before it. A row is touched
+// only when every entry in it is a privacy-policy `first`, `same` or `error`
+// event: label diffs, `changed` events and entries with no policy_event keep
+// their flag, and so does any summary that is not a JSON array of objects,
+// which no writer produces. Idempotent: nothing writes such a row flagged
+// any more. Backup restore runs it again, since an older backup carries the
+// old flags. Mirrored, byte for byte, by `UNFLAG_NON_CHANGE_POLICY_ROWS_SQL`
+// in core/src/db.rs (pinned by tests/app/policy-event-repair.test.ts).
+export const UNFLAG_NON_CHANGE_POLICY_ROWS_SQL = `UPDATE privacy_snapshots
+   SET changes_detected = 0
+ WHERE changes_detected = 1
+   AND changes_summary LIKE '%privacy-policy%'
+   AND CASE
+         WHEN json_valid(changes_summary)
+           THEN json_type(changes_summary) = 'array'
+                AND json_array_length(changes_summary) > 0
+                AND NOT EXISTS (
+                  SELECT 1 FROM json_each(privacy_snapshots.changes_summary) AS e
+                   WHERE CASE
+                           WHEN e.type IS NOT 'object' THEN 1
+                           ELSE json_extract(e.value, '$.category') IS NOT 'privacy-policy'
+                             OR json_extract(e.value, '$.policy_event') IS NULL
+                             OR json_extract(e.value, '$.policy_event') NOT IN ('first', 'same', 'error')
+                         END)
+         ELSE 0
+       END`;
+try {
+  db.exec(UNFLAG_NON_CHANGE_POLICY_ROWS_SQL);
+} catch (error) {
+  console.warn("[db] unflagging non-change policy rows failed:", error);
+}
+
 // Migrations for privacy_policy_versions Internet-Archive columns.
 const versionCols = (
   db.prepare("PRAGMA table_info(privacy_policy_versions)").all() as {

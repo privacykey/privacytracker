@@ -239,6 +239,12 @@ test("only failures below HTTP count as transport failures", () => {
       "Blocked URL: host web.archive.org did not resolve to a public address",
       "could not be resolved",
     ],
+    // The resolve gate's two messages since they were split.
+    ["Could not resolve host web.archive.org", "could not be resolved"],
+    [
+      "Blocked URL: host web.archive.org resolves to a private address",
+      "could not be resolved",
+    ],
   ] as const;
   for (const [message, label] of sorted) {
     assert.equal(

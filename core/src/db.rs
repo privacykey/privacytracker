@@ -331,6 +331,15 @@ pub fn open_and_migrate(path: &Path) -> rusqlite::Result<Connection> {
         warn("repairing imported policy statuses", &e);
     }
 
+    // 15c. Policy-event repair (non-fatal): before the policy-event fix,
+    //      `first` and `error` rows were written with changes_detected = 1,
+    //      so a failed rescrape read as a change to review. Rows whose every
+    //      entry is a privacy-policy `first`, `same` or `error` event are
+    //      unflagged; label diffs and `changed` events are left alone.
+    if let Err(e) = conn.execute_batch(UNFLAG_NON_CHANGE_POLICY_ROWS_SQL) {
+        warn("unflagging non-change policy rows", &e);
+    }
+
     // 16. privacy_policy_versions Internet-Archive column migrations (2 pairs).
     apply_col_migrations(
         &conn,
@@ -531,6 +540,12 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// Step 15c: unflag stored privacy-policy rows that were never changes
+/// (`first`, `same` and `error` events the pre-fix writer flagged). Byte for
+/// byte `UNFLAG_NON_CHANGE_POLICY_ROWS_SQL` in `lib/db.ts`, which a Node test
+/// checks. Backup restore runs it again, unrecorded, as Node's does.
+pub(crate) const UNFLAG_NON_CHANGE_POLICY_ROWS_SQL: &str = "UPDATE privacy_snapshots\n   SET changes_detected = 0\n WHERE changes_detected = 1\n   AND changes_summary LIKE '%privacy-policy%'\n   AND CASE\n         WHEN json_valid(changes_summary)\n           THEN json_type(changes_summary) = 'array'\n                AND json_array_length(changes_summary) > 0\n                AND NOT EXISTS (\n                  SELECT 1 FROM json_each(privacy_snapshots.changes_summary) AS e\n                   WHERE CASE\n                           WHEN e.type IS NOT 'object' THEN 1\n                           ELSE json_extract(e.value, '$.category') IS NOT 'privacy-policy'\n                             OR json_extract(e.value, '$.policy_event') IS NULL\n                             OR json_extract(e.value, '$.policy_event') NOT IN ('first', 'same', 'error')\n                         END)\n         ELSE 0\n       END";
+
 /// A non-fatal migration step failed: say so on stderr AND in the error
 /// ring `/api/diagnostics/errors` serves, as Node's console interceptor
 /// would have captured the equivalent `console.warn`.
@@ -573,3 +588,107 @@ const POLICY_VERSIONS_SEED_SQL: &str = r#"
           AND v.content_hash = a.content_hash
       );
 "#;
+
+#[cfg(test)]
+mod policy_event_repair_tests {
+    use std::path::PathBuf;
+
+    use super::open_and_migrate;
+
+    fn scratch_db() -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("pt-policy-repair-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("privacy.db")
+    }
+
+    /// Rows written flagged before the policy-event fix are unflagged on the
+    /// next open; real changes keep their flag.
+    #[test]
+    fn open_unflags_policy_rows_that_were_never_changes() {
+        let path = scratch_db();
+        let rows: [(&str, &str, i64); 11] = [
+            (
+                "first",
+                r#"[{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"first"}]"#,
+                0,
+            ),
+            (
+                "error",
+                r#"[{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"error"}]"#,
+                0,
+            ),
+            (
+                "same",
+                r#"[{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"same"}]"#,
+                0,
+            ),
+            (
+                "changed",
+                r#"[{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"changed"}]"#,
+                1,
+            ),
+            (
+                "no-event",
+                r#"[{"type":"policy","category":"privacy-policy","description":"x"}]"#,
+                1,
+            ),
+            (
+                "label",
+                r#"[{"type":"added","category":"Location","description":"x"}]"#,
+                1,
+            ),
+            (
+                "mixed",
+                r#"[{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"error"},{"type":"added","category":"Location","description":"x"}]"#,
+                1,
+            ),
+            ("scalar-element", r#"["privacy-policy"]"#, 1),
+            (
+                "scalar-then-entry",
+                r#"["privacy-policy",{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"error"}]"#,
+                1,
+            ),
+            (
+                "top-level-object",
+                r#"{"type":"policy","category":"privacy-policy","description":"Privacy policy rescrape failed at example.com.","details":["Blocked URL"],"policy_event":"error"}"#,
+                1,
+            ),
+            ("malformed", r#"{"category":"privacy-policy","#, 1),
+        ];
+        {
+            let conn = open_and_migrate(&path).unwrap();
+            conn.execute(
+                "INSERT INTO apps (id, name, url, iconUrl, firstSeen, lastSynced) VALUES ('1', 'A', 'u', '', 0, 0)",
+                [],
+            )
+            .unwrap();
+            for (id, summary, _) in &rows {
+                conn.execute(
+                    "INSERT INTO privacy_snapshots (id, app_id, scraped_at, snapshot_json, changes_detected, changes_summary) VALUES (?1, '1', 1, '[]', 1, ?2)",
+                    rusqlite::params![id, summary],
+                )
+                .unwrap();
+            }
+        }
+        // Twice: the second open must change nothing.
+        drop(open_and_migrate(&path).unwrap());
+        let conn = open_and_migrate(&path).unwrap();
+        for (id, _, want) in &rows {
+            let got: i64 = conn
+                .query_row(
+                    "SELECT changes_detected FROM privacy_snapshots WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(got, *want, "row {id}");
+        }
+        drop(conn);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}
