@@ -55,6 +55,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { invalidateNavAppCount } from "@/lib/use-nav-app-count";
 import {
   devMenuServerReadSuperseded,
   supersedeDevMenuServerRead,
@@ -861,6 +862,7 @@ export default function DevMenu() {
       { method: "POST" },
       (body) => {
         const b = body as { rowsRemoved?: number };
+        invalidateNavAppCount();
         return tDev("wiped_summary", { count: b.rowsRemoved ?? 0 });
       }
     );
@@ -899,6 +901,7 @@ export default function DevMenu() {
       { method: "POST" },
       (body) => {
         const b = body as { inserted?: number; skipped?: number };
+        invalidateNavAppCount();
         return tDev("seeded_summary", {
           inserted: b.inserted ?? 0,
           skipped: b.skipped ?? 0,

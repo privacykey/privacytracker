@@ -68,6 +68,7 @@ import Toast from "./Toast";
  */
 const AUTOSAVE_LOG_KEY = "settings-autosave-log-to-taskcenter";
 
+import { clearNavAppCount } from "@/lib/use-nav-app-count";
 import { sanitizeA11yProfile } from "../../lib/accessibility-profile";
 import {
   normalizeAiProvider,
@@ -1552,6 +1553,7 @@ export default function SettingsView({
         return;
       }
 
+      clearNavAppCount();
       router.push("/welcome");
       router.refresh();
     } catch (error) {

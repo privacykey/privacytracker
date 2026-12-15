@@ -242,6 +242,22 @@ skeleton that shows a flag-gated link reintroduces the paint-and-retract
 the hold exists to prevent. `DeviceScopeProvider` sits above the hold so
 the scope read runs alongside the flag read (`tests/e2e/loading-shell.spec.ts`).
 
+**The nav reads its own flags and app count; pages pass neither.** `Nav`
+reads `useFlagSnapshot()` (the last fetched bundle, synchronously, failing
+open) and `useNavAppCount()` (`lib/use-nav-app-count.ts`, a module-level
+store keyed by device scope). Both outlive the page, so a client
+navigation paints the same links and badge as the page before. The
+badge is the grid's "N apps tracked" (`trackedAppCount` in
+`lib/device-scope.ts`); the grid writes it through `primeNavAppCount`,
+and anything that adds or removes apps calls `invalidateNavAppCount()`.
+The `appCount` and `flags` props exist for Storybook only: per-page
+props are how the badge used to read 201 on Home and 206 on Apps, blink
+on every navigation, and how the dashboard alone hid flag-gated links.
+For the same reason a loader holding its page renders the real `<Nav />`
+over its page skeleton, not `NavSkeleton`; only `AppChrome`'s first-load
+hold, before any bundle exists, uses the skeleton. Pinned by the badge
+test in `tests/e2e/device-scope.spec.ts`.
+
 `useFlagValues*` return RAW values — required for tri-state flags such
 as `flag.detail.annotations_sidebar` and `flag.devopts.advanced_accordion`
 (`on | off | collapsed`), where a boolean read collapses `collapsed`

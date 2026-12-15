@@ -21,6 +21,7 @@
 import type { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useImportQueue } from "@/app/components/ImportQueueProvider";
+import { invalidateNavAppCount } from "./use-nav-app-count";
 
 export type ImportSource = "screenshots" | "file" | "manual";
 export type ImportItemStatus =
@@ -575,6 +576,7 @@ export function useImportHistory({
         showToast(tToast("save_failed_with_message", { message: msg }));
         return;
       }
+      invalidateNavAppCount();
       const updated = data?.item as ImportItemRow | undefined;
       if (updated) {
         // Splice the refreshed row back in so the status chip flips from
@@ -741,6 +743,7 @@ export function useImportHistory({
           const data = await res.json().catch(() => null);
           if (res.ok) {
             succeeded++;
+            invalidateNavAppCount();
             const updated = data?.item as ImportItemRow | undefined;
             if (updated) {
               setExpandedItems((prev) => {
@@ -851,6 +854,7 @@ export function useImportHistory({
         showToast(tToast("save_failed_with_message", { message: msg }));
         return;
       }
+      invalidateNavAppCount();
       // Splice the updated item back into the expanded list so the row
       // visibly transitions queued → imported / error / queued-again.
       const updated = data?.item as ImportItemRow | undefined;
@@ -1026,6 +1030,7 @@ export function useImportHistory({
         showToast(tToast("save_failed_with_message", { message: msg }));
         return;
       }
+      invalidateNavAppCount();
       // Refresh this import's items + the top-level list so counters + the
       // row's status pill move in lockstep.
       try {
@@ -1168,6 +1173,7 @@ export function useImportHistory({
         showToast(tToast("save_failed_with_message", { message: msg }));
         return;
       }
+      invalidateNavAppCount();
 
       const updated = data?.item as ImportItemRow | undefined;
       // Splice the updated item back into the expanded list so the UI reflects
@@ -1230,6 +1236,10 @@ export function useImportHistory({
         );
         setDeleting(false);
         return;
+      }
+
+      if (deleteTarget.mode === "with-apps") {
+        invalidateNavAppCount();
       }
 
       if (deleteTarget.mode === "with-apps") {

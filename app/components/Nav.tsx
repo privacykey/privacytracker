@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readAppCount } from "@/lib/app-count";
 import {
   A11Y_QUICK_PANEL_SELECTOR,
   isA11yQuickTogglesOpen,
 } from "@/lib/use-a11y-quick-toggles";
+import { useFlagSnapshot } from "@/lib/use-flag-bundle";
+import { useNavAppCount } from "@/lib/use-nav-app-count";
 import AccessibilityEntryButton from "./AccessibilityEntryButton";
 import BrandWordmark from "./BrandWordmark";
 import DeviceScopePicker from "./DeviceScopePicker";
@@ -23,11 +24,19 @@ import TaskListIcon from "./TaskListIcon";
 // See app/layout.tsx for the new mount.
 
 interface NavProps {
+  /**
+   * Storybook only. Pages must leave this out: the badge reads one
+   * shared count (`useNavAppCount`) so every page shows the same number,
+   * and a page passing its own is how the badge used to change between
+   * pages.
+   */
   appCount?: number;
   /**
-   * Resolved nav flags from the server (round 3). Optional — when omitted,
-   * every entry defaults to true so legacy callers that haven't been
-   * updated yet keep their previous behaviour.
+   * Storybook only, like `appCount`. The nav reads its flags itself from
+   * the shared flag snapshot, so it is the same on every page. Pages used
+   * to pass these, and only the dashboard did: a link its focus turned
+   * off (Shortlist, Privacy Map, Stats) vanished there and came back on
+   * every other page. A key given here wins over the snapshot.
    */
   flags?: {
     appCountBadge?: boolean;
@@ -92,48 +101,43 @@ const NAV_ALIASES: Record<string, string[]> = {
   "/dashboard/apps": ["/dashboard/review-recommendations", "/apps"],
 };
 
-export default function Nav({ appCount: appCountProp, flags }: NavProps) {
-  // Pages whose loader already knows the count pass it in; every other
-  // route reads it once, so the badge, and the nav's layout, are the
-  // same on every page. A failed read leaves the badge off, as before.
-  const [fetchedCount, setFetchedCount] = useState<number | undefined>();
-  useEffect(() => {
-    if (appCountProp !== undefined) {
-      return;
-    }
-    let live = true;
-    readAppCount()
-      .then((total) => {
-        if (live) {
-          setFetchedCount(total);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [appCountProp]);
-  const appCount = appCountProp ?? fetchedCount;
+export default function Nav({ appCount: appCountOverride, flags }: NavProps) {
   // i18n: nav-link labels, brand name, button copy, and ARIA text all
   // pull from the `nav` namespace. The translation function is stable
   // across renders (next-intl memoises by namespace), so it's safe to
   // capture in callbacks and the badge aria-label.
   const t = useTranslations("nav");
 
-  // Default every nav-flag to true when not supplied. Caller pages opt in
-  // by passing resolved values; pages that haven't been wired yet behave
-  // exactly like before.
-  const f = {
-    appCountBadge: flags?.appCountBadge ?? true,
-    notificationBell: flags?.notificationBell ?? true,
-    notificationBellPolling: flags?.notificationBellPolling ?? true,
-    taskCenterTrigger: flags?.taskCenterTrigger ?? true,
-    taskListIcon: flags?.taskListIcon ?? true,
-    mobileDrawer: flags?.mobileDrawer ?? true,
-    pagePrivacyMap: flags?.pagePrivacyMap ?? true,
-    pageStats: flags?.pageStats ?? true,
-    pageShortlist: flags?.pageShortlist ?? true,
+  // Read synchronously from the last fetched bundle, so a client
+  // navigation paints the same links and badge as the page before rather
+  // than defaults first. Fails OPEN like AppChrome's chrome flags: with no
+  // bundle (the fetch failed, or Storybook) every entry shows, which is
+  // what every page except the dashboard rendered before.
+  const flagSnapshot = useFlagSnapshot();
+  const flagOn = (key: string) => {
+    const value = flagSnapshot?.get(key);
+    return value === undefined ? true : value === "on";
   };
+  const f = {
+    appCountBadge: flags?.appCountBadge ?? flagOn("flag.nav.app_count_badge"),
+    notificationBell:
+      flags?.notificationBell ?? flagOn("flag.nav.notification_bell"),
+    notificationBellPolling:
+      flags?.notificationBellPolling ??
+      flagOn("flag.notifications.bell.polling"),
+    taskCenterTrigger:
+      flags?.taskCenterTrigger ?? flagOn("flag.nav.task_center_trigger"),
+    taskListIcon: flags?.taskListIcon ?? flagOn("flag.nav.task_list_icon"),
+    mobileDrawer: flags?.mobileDrawer ?? flagOn("flag.nav.mobile_drawer"),
+    pagePrivacyMap: flags?.pagePrivacyMap ?? flagOn("flag.page.privacy_map"),
+    pageStats: flags?.pageStats ?? flagOn("flag.page.stats"),
+    pageShortlist: flags?.pageShortlist ?? flagOn("flag.page.shortlist"),
+  };
+  // No count reads while the badge is off or a story supplies the number.
+  const sharedAppCount = useNavAppCount(
+    appCountOverride === undefined && f.appCountBadge
+  );
+  const appCount = appCountOverride ?? sharedAppCount;
 
   // Filter NAV_LINKS down to entries whose page-flag (when present) is on.
   const visibleLinks = NAV_LINKS.filter((link) => {

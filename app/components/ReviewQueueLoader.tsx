@@ -39,7 +39,6 @@ export default function ReviewQueueLoader() {
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [data, setData] = useState<{
-    appCount: number;
     audience: Audience;
     /**
      * "Generated <date>" label for the printable checklist. The server
@@ -86,7 +85,6 @@ export default function ReviewQueueLoader() {
       setData({
         rows: queue.rows ?? [],
         sourceDeviceEcids: queue.sourceDeviceEcids ?? {},
-        appCount: queue.total,
         audience: (focus?.audience ?? "self") as Audience,
         generatedAtLabel: new Date().toLocaleString(),
       });
@@ -107,7 +105,7 @@ export default function ReviewQueueLoader() {
 
   return (
     <>
-      <Nav appCount={data?.appCount} />
+      <Nav />
       {data && flags ? (
         <ReviewRecommendationsView
           audience={data.audience}

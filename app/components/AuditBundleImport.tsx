@@ -27,6 +27,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useCallback, useRef, useState } from "react";
+import { invalidateNavAppCount } from "@/lib/use-nav-app-count";
 import { useModalFocus } from "../../lib/use-modal-focus";
 
 // Mirrors the four named profile presets exposed by
@@ -166,6 +167,7 @@ export default function AuditBundleImport() {
         const message = ("error" in data && data.error) || `HTTP ${res.status}`;
         throw new Error(message);
       }
+      invalidateNavAppCount();
       setResult(data.summary);
       setPreview(null);
       setPreviewing(null);

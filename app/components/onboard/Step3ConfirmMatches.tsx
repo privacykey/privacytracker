@@ -10,6 +10,7 @@
 
 import Link from "next/link";
 import { COUNTRY_OPTIONS, countryLabel } from "@/lib/region";
+import { invalidateNavAppCount } from "@/lib/use-nav-app-count";
 import type {
   OnboardWizardState,
   TriageChoice,
@@ -798,6 +799,7 @@ export default function Step3ConfirmMatches({
                                   typeof data.created === "number"
                                     ? data.created
                                     : 0;
+                                invalidateNavAppCount();
                               }
                               setWebClipSavedCount(created);
                               setWebClipSaveState("saved");
@@ -1091,6 +1093,7 @@ export default function Step3ConfirmMatches({
                                         typeof data.created === "number"
                                           ? data.created
                                           : 0;
+                                      invalidateNavAppCount();
                                     }
                                     setUnmatchedSavedCount(created);
                                     setUnmatchedSaveState("saved");
