@@ -40,6 +40,8 @@ export interface ScrollPulseOptions {
       Preferred inside components so the React reconciler can't strip
       a class during a concurrent re-render. */
   onPulse?: (pulsing: boolean) => void;
+  /** Set to false when the surrounding navigation already placed the target. */
+  scroll?: boolean;
 }
 
 const activePulses = new WeakMap<Element, () => void>();
@@ -63,7 +65,9 @@ export function scrollPulse(
 
   setPulse(false);
   const rafId = requestAnimationFrame(() => {
-    el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block });
+    if (options.scroll !== false) {
+      el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block });
+    }
     setPulse(true);
   });
   const timer = window.setTimeout(() => {

@@ -18,11 +18,9 @@ import { expect, type Page, test } from "@playwright/test";
  * typechecks cleanly, passes every unit test, and silently removes a
  * control from the page. These specs assert the things that would break.
  *
- * Deliberately structural rather than behavioural: it asserts that every
- * section the sidebar advertises actually renders with content, that the
- * page mounts without runtime errors, and that the documented hash
- * deep-links still work. Per-control behaviour stays with the unit tests
- * that already cover each route.
+ * This checks navigation, section content, runtime errors and published
+ * deep links. Per-control behaviour stays with the unit tests that already
+ * cover each route.
  *
  * The section list is NOT hardcoded — it is read from the rendered
  * sidebar. Add or flag-gate a section and this spec follows along, which
@@ -214,6 +212,211 @@ browserFlow(
 );
 
 browserFlow(
+  "settings: the sidebar stays put at the last card and across groups",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/sync#region");
+    const sidebar = page.locator(".settings-sidebar");
+    const links = sidebar.locator(".settings-sidebar-nav");
+    const sidebarTop = () =>
+      sidebar.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await expect(page.locator("#region")).toBeInViewport();
+    const top = await sidebarTop();
+
+    // The short sync group used to push the whole column above the nav.
+    await sidebar.locator('a[href="#sync-status"]').click();
+    await expect(page.locator("#sync-status h2")).toBeInViewport();
+    // Return to the last card by scrolling, without a click holding the
+    // highlight. Its heading cannot reach the sticky navigation.
+    await sidebar.locator('a[href="#region"]').click();
+    await page.locator("#region h2").hover();
+    await page.mouse.wheel(0, 5000);
+    await expect(page.locator("#sync-status h2")).toBeInViewport();
+    await expect(sidebar.locator('[aria-current="true"]')).toHaveAttribute(
+      "href",
+      "#sync-status"
+    );
+    expect(await sidebarTop()).toBe(top);
+
+    // Scroll the links independently, then follow one into another group.
+    await links.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const offset = await links.evaluate((el) => el.scrollTop);
+    expect(offset).toBeGreaterThan(0);
+    await sidebar.locator('a[href$="#backup"]').click();
+    await expect(page.locator("#backup")).toBeInViewport();
+    await expect(sidebar.locator('[aria-current="true"]')).toHaveAttribute(
+      "href",
+      "#backup"
+    );
+    expect(await sidebarTop()).toBe(top);
+    expect(await links.evaluate((el) => el.scrollTop)).toBe(offset);
+  }
+);
+
+browserFlow(
+  "settings: opening an accordion above the last card keeps the control in view",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/admin#reset");
+    const accordion = page
+      .locator("#developer .dev-options-flag-panel__accordion")
+      .last();
+    const summary = accordion.locator("summary");
+    await expect(page.locator("#reset")).toBeInViewport();
+    await expect(
+      page.locator('.settings-sidebar a[href="#reset"]')
+    ).toBeInViewport({ ratio: 0.9 });
+    await expect(summary).toBeInViewport();
+    const top = () =>
+      summary.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const start = await top();
+    await summary.click();
+    await expect(accordion).toHaveAttribute("open", "");
+    // Let the resize observer process the expansion before measuring.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
+    expect(await top()).toBe(start);
+  }
+);
+
+browserFlow(
+  "settings: keyboard navigation keeps focus and the mobile highlight follows the visible section",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/admin#backup");
+    const sidebar = page.locator(".settings-sidebar");
+    const language = sidebar.locator('a[href$="#language"]');
+    await language.focus();
+    await language.press("Enter");
+    await expect(language).toHaveAttribute("href", "#language");
+    await expect(language).toBeFocused();
+    const section = page.locator("#language");
+    await expect(section).toBeInViewport();
+    const stripBottom = await sidebar.evaluate(
+      (el) => el.getBoundingClientRect().bottom
+    );
+    const top = () => section.evaluate((el) => el.getBoundingClientRect().top);
+    await expect.poll(top).toBeGreaterThanOrEqual(stripBottom);
+
+    // Scroll slightly into Language. Its heading is still well below
+    // the desktop navigation but has reached the mobile strip.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener(
+            "scroll",
+            () => requestAnimationFrame(() => resolve()),
+            { once: true }
+          );
+          window.scrollBy({ top: 20, behavior: "instant" });
+        })
+    );
+    await expect(language).toHaveAttribute("aria-current", "true");
+
+    // Reading further should reveal the new active pill in the strip.
+    await page
+      .locator("#notifications")
+      .evaluate((el) =>
+        el.scrollIntoView({ block: "start", behavior: "instant" })
+      );
+    const notifications = sidebar.locator('a[href="#notifications"]');
+    await expect(notifications).toHaveAttribute("aria-current", "true");
+    await expect(notifications).toBeInViewport({ ratio: 0.9 });
+  }
+);
+
+browserFlow(
+  "settings: Back reaches the selected section after a fast group switch",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await page.goto("/dashboard/settings/sync#region");
+    const sidebar = page.locator(".settings-sidebar");
+    await expect(page.locator("#region")).toBeInViewport();
+    // Leave while the in-page scroll is still moving. WebKit can restore
+    // that intermediate offset after React has committed the previous page.
+    await sidebar.locator('a[href="#sync-status"]').click();
+    await sidebar.locator('a[href$="#ai-summaries"]').click();
+    await expect(page.locator("#ai-summaries")).toBeInViewport();
+    await page.goBack();
+    await expect(page.locator("#sync-status")).toBeInViewport();
+    await expect(sidebar.locator('[aria-current="true"]')).toHaveAttribute(
+      "href",
+      "#sync-status"
+    );
+  }
+);
+
+browserFlow(
+  "settings: a late diagnostics response keeps the selected heading in place",
+  async ({ page }) => {
+    const diagnostics = Promise.withResolvers<void>();
+    let intercepted = false;
+    await page.route(
+      (url) => url.pathname === "/api/deployment/diagnostics",
+      async (route) => {
+        intercepted = true;
+        await diagnostics.promise;
+        await route.continue();
+      }
+    );
+    await page.goto("/dashboard/settings/sync");
+    // Chromium's own scroll anchoring can otherwise hide a missing
+    // correction when the diagnostics grid grows above Backup.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("overflow-anchor", "none");
+    });
+    await page.locator('.settings-sidebar a[href$="#backup"]').click();
+    const backup = page.locator("#backup");
+    // Part of the card can already be visible at the previous group's
+    // scroll offset. Wait for the heading to reach its intended position.
+    const margin = await backup.evaluate((el) =>
+      Number.parseFloat(getComputedStyle(el).scrollMarginTop)
+    );
+    const distance = () =>
+      backup.evaluate(
+        (el, offset) => Math.abs(el.getBoundingClientRect().top - offset),
+        margin
+      );
+    await expect.poll(() => intercepted).toBe(true);
+    await expect.poll(distance).toBeLessThanOrEqual(1);
+    diagnostics.resolve();
+    await expect(page.locator(".deployment-diagnostics-grid")).toBeVisible();
+    await expect.poll(distance).toBeLessThanOrEqual(1);
+  }
+);
+
+browserFlow(
+  "settings: switching groups keeps the filter and lets the user scroll away",
+  async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/settings/sync");
+    const filter = page.locator('.settings-sidebar input[type="search"]');
+    await filter.fill("privacy-profile");
+    await page.locator('.settings-sidebar a[href$="#privacy-profile"]').click();
+    await expect(page.locator("#focus")).toBeVisible();
+    await expect(page.locator("#privacy-profile")).toBeInViewport();
+    await expect(filter).toHaveValue("privacy-profile");
+
+    // The old 120/320/700ms retries pulled the page back to the link even
+    // after the reader had moved on. Check past that last retry.
+    await page.locator("#privacy-profile h2").first().hover();
+    await page.mouse.wheel(0, -5000);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+);
+
+browserFlow(
   "settings: legacy hash deep-links redirect to the owning route",
   async ({ page }) => {
     // `/privacy-policy` links to `#ai-summaries` and the bell links to
@@ -222,13 +425,6 @@ browserFlow(
     // whichever group route now owns the section — including the anchor,
     // which is the part a server redirect could never do (fragments are
     // never sent to the server).
-    //
-    // This replaces a weaker assertion. The old spec could only check that
-    // the page had scrolled somewhere, because the anchor sat far down a
-    // 23-section page and the sidebar's scroll retries gave up at 700ms
-    // while later sections were still loading and shifting it. On a
-    // per-group route the section is one of five, so "did we land on the
-    // right section" is answerable directly.
     const expected: Record<string, string> = {
       "ai-summaries": "policies",
       "ai-timeouts": "admin",
@@ -249,7 +445,7 @@ browserFlow(
 
       const target = page.locator(`#${id}`);
       await expect(target).toHaveCount(1);
-      await expect(target).toBeVisible();
+      await expect(target).toBeInViewport();
     }
   }
 );

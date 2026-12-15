@@ -10556,9 +10556,13 @@ body.review-rec-print-active .review-rec-print a {
    browser (or JS smooth-scroll) jumps to an anchor we need room for the
    60px nav plus a bit of breathing space. We also drop the inherited
    720px cap because the content column already constrains width. */
+.settings-content .settings-section,
+.settings-content #ai-timeouts {
+  scroll-margin-top: calc(var(--nav-h) + 20px);
+}
+
 .settings-content .settings-section {
   max-width: none;
-  scroll-margin-top: 80px;
 }
 
 /* Standalone Settings sub-page (e.g. /dashboard/settings/import-history):
@@ -10604,9 +10608,30 @@ body.review-rec-print-active .review-rec-print a {
 }
 
 .settings-sidebar-nav {
+  /* Make link offsets relative to this scroller on both axes. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+@media (min-width: 881px) {
+  /* The footer sits outside the scaled main. Within it, reserve the sticky
+     top gap (20px), page padding (48px) and a pixel for rounding at zoom.
+     Keep this space throughout so the links never shift as the footer enters. */
+  .settings-sidebar-inner {
+    max-height: calc(
+      (100dvh - var(--settings-footer-height, 0px)) /
+      var(--app-scale, 1) -
+      var(--nav-h) -
+      20px -
+      48px -
+      1px
+    );
+  }
+  .settings-sidebar-nav {
+    overflow-y: auto;
+  }
 }
 
 /* Group wrapper — visually separates bundles of related sections (You,
@@ -10777,6 +10802,11 @@ body.review-rec-print-active .review-rec-print a {
   }
   .settings-content {
     max-width: none;
+  }
+  .settings-content .settings-section,
+  .settings-content #ai-timeouts {
+    /* The filter and horizontal strip stick below the main nav. */
+    scroll-margin-top: calc(var(--nav-h) + 140px);
   }
 }
 
@@ -17065,9 +17095,6 @@ html[data-theme-override="light"] .risk-filter-tab-unknown.active {
 .settings-section.settings-section-pulse {
   border-radius: var(--r-lg);
   animation: pmap-card-target-pulse 1.6s ease-out;
-}
-#ai-summaries.settings-section {
-  scroll-margin-top: 24px;
 }
 
 .priv-nec-chip {
@@ -26278,10 +26305,12 @@ html[data-a11y-font="dyslexic"][data-theme-override="light"] {
    the zoom onto .app-main itself means the controls a user needs to
    *change* the scale never grow with it. */
 html[data-a11y-scale="large"] .app-main {
-  zoom: 1.15;
+  --app-scale: 1.15;
+  zoom: var(--app-scale);
 }
 html[data-a11y-scale="x-large"] .app-main {
-  zoom: 1.3;
+  --app-scale: 1.3;
+  zoom: var(--app-scale);
 }
 
 /* Scale parity for reading surfaces mounted OUTSIDE .app-main (they're

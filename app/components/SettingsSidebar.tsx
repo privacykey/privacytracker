@@ -1,22 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   useFlagValuesWithDefaults,
   useResolvedFlag,
 } from "../../lib/use-flag-bundle";
 import AccessibilityFigureGlyph from "./AccessibilityFigureGlyph";
 import { Icon, type IconName } from "./icons/Icon";
-import { groupForSection, isSettingsGroup } from "./settings/section-groups";
+import {
+  GROUP_SECTIONS,
+  groupForSection,
+  type SettingsGroup,
+} from "./settings/section-groups";
 
 /**
  * Sticky left-column navigation for the Settings page. Renders a list of
  * anchor links to each top-level section, grouped by the same buckets the
  * main column uses (You / Data sync / Privacy policies & AI / Admin), and
- * uses a scroll listener + IntersectionObserver to highlight whichever
+ * uses a scroll listener + ResizeObserver to highlight whichever
  * section is currently visible.
  *
  * Kept structurally independent of SettingsView — it finds sections in the
@@ -221,7 +224,44 @@ const SECTION_GROUPS: SectionGroup[] = [
   },
 ];
 
-export default function SettingsSidebar() {
+// getBoundingClientRect is in viewport pixels. CSS scroll margins are in
+// the main column's local units, before the accessibility scale is applied.
+function sectionOffset(el: HTMLElement) {
+  const style = getComputedStyle(el);
+  const scale = Number(style.getPropertyValue("--app-scale")) || 1;
+  return Number.parseFloat(style.scrollMarginTop) * scale;
+}
+
+function atPageEnd() {
+  return (
+    window.scrollY + window.innerHeight >=
+    document.documentElement.scrollHeight - 1
+  );
+}
+
+// Deep links and Back can select a link outside the visible list. Move
+// only the list, and leave its position alone if the link is already in view.
+function revealLink(nav: HTMLElement, id: string) {
+  const link = nav.querySelector<HTMLAnchorElement>(`a[href="#${id}"]`);
+  if (!link) {
+    return;
+  }
+  const top = link.offsetTop - nav.scrollTop;
+  const left = link.offsetLeft - nav.scrollLeft;
+  nav.scrollBy({
+    top:
+      top < 0 ? top : Math.max(0, top + link.offsetHeight - nav.clientHeight),
+    left:
+      left < 0 ? left : Math.max(0, left + link.offsetWidth - nav.clientWidth),
+    behavior: "instant",
+  });
+}
+
+export default function SettingsSidebar({
+  currentGroup = null,
+}: {
+  currentGroup?: SettingsGroup | null;
+}) {
   // i18n — sidebar entries that have an `i18nKey` resolve their label
   // through `settings.sections.*` so the labels match the translated
   // section headings on the right. Group dividers + chrome (title /
@@ -282,172 +322,186 @@ export default function SettingsSidebar() {
       }))
       .filter((g) => g.links.length > 0);
   }, [filterQuery, groups, tSections]);
-  const flatLinks = useMemo(
-    () => groups.flatMap((group) => group.links),
-    [groups]
-  );
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const sidebar = useRef<HTMLElement>(null);
 
-  const [activeId, setActiveId] = useState<string>(flatLinks[0].id);
-  // Click-driven focus: when the user clicks a link, suppress the observer
-  // briefly so it doesn't flicker the active state to whichever section
-  // happens to be highest on screen before the scroll completes.
-  const clickLockUntil = useRef<number>(0);
+  // Follow the current section in the horizontal strip. On desktop the
+  // reader can scroll the list independently of the page.
+  useLayoutEffect(() => {
+    const nav = sidebar.current?.querySelector("nav");
+    if (activeId && nav && nav.scrollWidth > nav.clientWidth) {
+      revealLink(nav, activeId);
+    }
+  }, [activeId]);
 
-  // Scroll-spy using IntersectionObserver. We pick the section whose top is
-  // closest to — but still above — the nav bottom, which roughly matches
-  // the reading position the user is actually looking at.
-  useEffect(() => {
-    const sections = flatLinks
-      .map((link) => document.getElementById(link.id))
-      .filter((el): el is HTMLElement => Boolean(el));
-    if (sections.length === 0) {
+  // The sticky column stops at the bottom of the grid, above the page
+  // padding and footer. The footer can wrap or be hidden by feature flags.
+  useLayoutEffect(() => {
+    const footer = document.querySelector(".app-footer-landmark");
+    const el = sidebar.current;
+    if (!(footer && el)) {
       return;
     }
-
-    // Track intersection ratios in a map keyed by id. The "active" section
-    // is the lowest-indexed one whose top has scrolled past the nav line.
-    const visibility = new Map<string, number>();
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (Date.now() < clickLockUntil.current) {
-          return;
-        }
-        for (const entry of entries) {
-          visibility.set(entry.target.id, entry.intersectionRatio);
-        }
-        // Walk the section list in order; the last section whose top has
-        // crossed into (or above) the observer zone wins.
-        let next = flatLinks[0].id;
-        for (const link of flatLinks) {
-          const el = document.getElementById(link.id);
-          if (!el) {
-            continue;
-          }
-          const top = el.getBoundingClientRect().top;
-          // 120 ≈ nav height (60) + a bit of breathing room so the active
-          // row swaps just before the heading crosses the top.
-          if (top - 120 <= 0) {
-            next = link.id;
-          }
-        }
-        setActiveId((prev) => (prev === next ? prev : next));
-      },
-      {
-        threshold: Array.from({ length: 11 }, (_, i) => i / 10),
-        rootMargin: "-64px 0px -55% 0px",
-      }
-    );
-
-    sections.forEach((section) => {
-      observer.observe(section);
+    const observer = new ResizeObserver(() => {
+      el.style.setProperty(
+        "--settings-footer-height",
+        `${Math.ceil(footer.getBoundingClientRect().height)}px`
+      );
     });
+    observer.observe(footer);
+    return () => observer.disconnect();
+  }, []);
 
-    let scrollRafId: number | null = null;
-    const onScroll = () => {
-      if (scrollRafId !== null || Date.now() < clickLockUntil.current) {
-        return;
-      }
-      scrollRafId = requestAnimationFrame(() => {
-        scrollRafId = null;
-        if (Date.now() < clickLockUntil.current) {
-          return;
-        }
-        let next = flatLinks[0].id;
-        for (const link of flatLinks) {
-          const el = document.getElementById(link.id);
-          if (!el) {
-            continue;
-          }
-          if (el.getBoundingClientRect().top - 120 <= 0) {
-            next = link.id;
-          }
-        }
-        setActiveId((prev) => (prev === next ? prev : next));
-      });
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("scroll", onScroll);
-      if (scrollRafId !== null) {
-        cancelAnimationFrame(scrollRafId);
-      }
-    };
-  }, [flatLinks]);
-
-  // Which group route we are on, or null on the landing redirect. Drives
-  // whether a sidebar entry scrolls within this page or navigates to
-  // another one.
-  const pathname = usePathname();
-  const currentGroup = (() => {
-    const last = pathname.split("/").filter(Boolean).pop() ?? "";
-    return isSettingsGroup(last) ? last : null;
-  })();
-
+  // For an in-page click let CSS choose smooth scrolling or reduced motion.
+  // replaceState doesn't fire hashchange, so the route alignment below won't
+  // interrupt the animation.
+  const clickLockUntil = useRef(0);
+  const anchor = useRef<string | null>(null);
   const handleClick = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
       event.preventDefault();
       const el = document.getElementById(id);
       if (!el) {
         return;
       }
-      setActiveId(id);
+      anchor.current = null;
       clickLockUntil.current = Date.now() + 700;
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-      if (typeof window !== "undefined" && window.history) {
-        window.history.replaceState(null, "", `#${id}`);
-      }
+      setActiveId(id);
+      window.history.replaceState(null, "", `#${id}`);
+      el.scrollIntoView({ block: "start" });
     },
     []
   );
 
-  // Honour the URL hash on first mount AND when it changes via a real
-  // `hashchange` event. Because SettingsView loads several sections
-  // asynchronously, a single rAF after mount can land before the page has
-  // its final layout — so we re-run the scroll a couple of times at short
-  // intervals to snap to the correct final offset.
-  useEffect(() => {
-    if (typeof window === "undefined") {
+  useLayoutEffect(() => {
+    const content = document.querySelector(".settings-content");
+    const nav = sidebar.current?.querySelector("nav");
+    if (!(content && currentGroup)) {
       return;
     }
+    const ids = GROUP_SECTIONS[currentGroup];
+    const updateActive = () => {
+      if (Date.now() < clickLockUntil.current) {
+        return;
+      }
+      let next: string | null = null;
+      let offset: number | null = null;
+      // Short final cards cannot reach the top margin. At the end of a
+      // scrollable page, select the last section that actually rendered.
+      const atEnd = window.scrollY > 0 && atPageEnd();
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (!el) {
+          continue;
+        }
+        offset ??= sectionOffset(el);
+        if (atEnd || !next || el.getBoundingClientRect().top <= offset + 1) {
+          next = id;
+        }
+      }
+      setActiveId(next);
+    };
 
-    const validIds = new Set(flatLinks.map((link) => link.id));
-    const scrollToHash = () => {
-      const hash = window.location.hash.replace(/^#/, "");
-      if (!hash) {
+    // A new group replaces the right column. Align before its first paint,
+    // then only correct for cards loading above the target (e.g. Your Focus).
+    // Give control back to the reader on input, before an accordion can
+    // resize the column or a scroll can coincide with a late load.
+    const release = () => {
+      anchor.current = null;
+      clickLockUntil.current = 0;
+    };
+    let alignedY = window.scrollY;
+    let alignedHeight: number | null = null;
+    const align = () => {
+      if (!anchor.current) {
+        updateActive();
         return;
       }
-      if (!validIds.has(hash)) {
-        return;
-      }
-      const el = document.getElementById(hash);
+      const first = alignedHeight === null;
+      alignedHeight = content.clientHeight;
+      const el = document.getElementById(anchor.current);
       if (!el) {
+        // A feature flag can hide the destination. Start at the new
+        // group's first card instead of retaining the old group's offset.
+        // Keep observing in case the target itself is still loading.
+        if (first) {
+          const start = content.querySelector(".settings-section");
+          start?.scrollIntoView({ behavior: "instant", block: "start" });
+          alignedY = window.scrollY;
+          updateActive();
+        }
         return;
       }
-      setActiveId(hash);
-      clickLockUntil.current = Date.now() + 700;
-      el.scrollIntoView({ behavior: "auto", block: "start" });
+      const section = el.id === "ai-timeouts" ? "developer" : el.id;
+      setActiveId(section);
+      if (nav) {
+        revealLink(nav, section);
+      }
+      const margin = sectionOffset(el);
+      const top = el.getBoundingClientRect().top;
+      if (top < margin - 1 || (top > margin + 1 && !atPageEnd())) {
+        el.scrollIntoView({ behavior: "instant", block: "start" });
+      }
+      alignedY = window.scrollY;
+    };
+    const observer = new ResizeObserver(align);
+    const syncFromHash = () => {
+      clickLockUntil.current = 0;
+      const hash = window.location.hash.slice(1);
+      const id = hash === "dev-options" ? "developer" : hash;
+      const section = id === "ai-timeouts" ? "developer" : id;
+      anchor.current = ids.includes(section) ? id : null;
+      // The first resize notification runs before paint, after WebKit has
+      // restored the previous scroll position on Back/Forward. Re-observe
+      // on hash changes even if the column itself hasn't changed size.
+      alignedHeight = null;
+      observer.disconnect();
+      observer.observe(content);
+      // The footer can shorten the list a frame after the target appears.
+      if (nav) {
+        observer.observe(nav);
+      }
+    };
+    const onScroll = () => {
+      // WebKit can adjust scrollY as a card grows, before the resize
+      // callback runs. That is still part of the same navigation.
+      if (
+        anchor.current &&
+        (window.scrollY === alignedY || content.clientHeight !== alignedHeight)
+      ) {
+        return;
+      }
+      anchor.current = null;
+      updateActive();
     };
 
-    const rafId = requestAnimationFrame(scrollToHash);
-    const retries = [120, 320, 700].map((delay) =>
-      window.setTimeout(scrollToHash, delay)
-    );
-    window.addEventListener("hashchange", scrollToHash);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      retries.forEach((id) => {
-        window.clearTimeout(id);
+    syncFromHash();
+    const events = new AbortController();
+    const { signal } = events;
+    for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+      window.addEventListener(type, release, {
+        capture: true,
+        passive: true,
+        signal,
       });
-      window.removeEventListener("hashchange", scrollToHash);
+    }
+    window.addEventListener("hashchange", syncFromHash, { signal });
+    window.addEventListener("scroll", onScroll, { passive: true, signal });
+    return () => {
+      observer.disconnect();
+      events.abort();
     };
-  }, [flatLinks]);
+  }, [currentGroup]);
 
   return (
-    <aside aria-label={tSidebar("aria")} className="settings-sidebar">
+    <aside
+      aria-label={tSidebar("aria")}
+      className="settings-sidebar"
+      ref={sidebar}
+    >
       <div className="settings-sidebar-inner">
         <div className="settings-sidebar-title">{tSidebar("title")}</div>
         <div style={{ padding: "0 4px 10px" }}>
@@ -522,7 +576,7 @@ function SidebarLink({
 }: {
   link: SectionLink;
   activeId: string | null;
-  currentGroup: string | null;
+  currentGroup: SettingsGroup | null;
   onSameGroupClick: (
     event: React.MouseEvent<HTMLAnchorElement>,
     id: string
@@ -532,25 +586,20 @@ function SidebarLink({
   const className = `settings-sidebar-link${link.dangerZone ? " settings-sidebar-link-danger" : ""}${activeId === link.id ? " is-active" : ""}`;
   const group = groupForSection(link.id);
 
-  if (group && group !== currentGroup) {
-    return (
-      <Link
-        className={className}
-        href={`/dashboard/settings/${group}#${link.id}`}
-      >
-        {children}
-      </Link>
-    );
-  }
+  // Keep the same anchor mounted as it becomes a local link. Replacing
+  // Link with an <a> on navigation dropped keyboard focus onto the body.
+  const local = !group || group === currentGroup;
 
   return (
-    <a
+    <Link
       aria-current={activeId === link.id ? "true" : undefined}
       className={className}
-      href={`#${link.id}`}
-      onClick={(event) => onSameGroupClick(event, link.id)}
+      href={local ? `#${link.id}` : `/dashboard/settings/${group}#${link.id}`}
+      onClick={local ? (event) => onSameGroupClick(event, link.id) : undefined}
+      prefetch={local ? false : null}
+      scroll={false}
     >
       {children}
-    </a>
+    </Link>
   );
 }

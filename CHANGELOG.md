@@ -143,6 +143,10 @@ Going forward, changes are recorded here as they land.
 
 ### Fixed
 
+- The Settings sidebar keeps its place and your search when you switch
+  groups. Selecting a section no longer sends you back to the top first
+  or pulls you back after you start scrolling.
+
 - Screens that were missing their styling now look like the rest of the
   app. Settings → Desktop app in the desktop app was a run-on paragraph of
   checkboxes and plain-text buttons. Three Settings dropdowns (App Store
