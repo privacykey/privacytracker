@@ -86,6 +86,24 @@ test("a failed fetch names its host and reason", () => {
   );
 });
 
+test("unknown descriptions give a failed check no host but keep its reason", () => {
+  for (const description of [
+    "",
+    "Policy lookup failed",
+    "Privacy policy rescrape failed at .",
+  ]) {
+    assert.deepEqual(
+      describePolicyFailure({ ...failed("fetch failed"), description }),
+      {
+        kind: "failed",
+        host: null,
+        reason: "unreachable",
+        details: ["fetch failed"],
+      }
+    );
+  }
+});
+
 test("an unusable page keeps its stored reason", () => {
   const copy = describePolicyFailure({
     type: "policy",

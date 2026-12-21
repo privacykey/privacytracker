@@ -305,8 +305,8 @@ browserFlow(
 
     // Newer than everything the seed wrote: a label change, then four quiet
     // checks above it (three scheduled syncs that found the labels as they
-    // were and one failed policy fetch), written the way lib/scraper.ts and
-    // appendPolicyChangeEntry write them. The change row fences the run off
+    // were and one failed policy fetch with no category or recognisable
+    // description). The change row fences the run off
     // from the seed's own newest row, which is itself a quiet sync, so the
     // fold holds exactly these four whatever the canned fixture does. All
     // carry the newest snapshot so the rest of the page (since-install,
@@ -358,8 +358,10 @@ browserFlow(
         JSON.stringify([
           {
             type: "policy",
-            category: "privacy-policy",
+            // The type alone identifies a policy check. An unfamiliar
+            // description supplies no host, but the detail still has a reason.
             description: "Privacy policy rescrape failed",
+            details: ["fetch failed"],
             policy_event: "error",
           },
         ]),
@@ -412,6 +414,18 @@ browserFlow(
     await expect(
       fold.locator(".timeline-change-icon.policy-error")
     ).toHaveCount(1);
+
+    await expect(
+      fold.getByText("⚠ Privacy policy check failed", { exact: true })
+    ).toBeVisible();
+    await expect(
+      fold.getByText("Couldn't check the privacy policy.", { exact: true })
+    ).toBeVisible();
+    await expect(
+      fold.getByText(
+        "The site couldn't be reached. We'll try again at the next sync."
+      )
+    ).toBeVisible();
 
     // And closes again.
     await toggle.click();

@@ -20,6 +20,7 @@ import {
   type FoldedRun,
   foldSummaryMessage,
   foldTimeline,
+  isPolicyEntry,
   sameLocalDay,
   sameLocalYear,
 } from "../../lib/timeline-fold";
@@ -1294,7 +1295,7 @@ function TimelineSnapshotItem({
                 ? tCt("card_wayback_reconstruction", {
                     count: changes.length,
                   })
-                : changes.every((c) => c.category === "privacy-policy")
+                : changes.every(isPolicyEntry)
                   ? policyCardTitle(tCt, changes)
                   : changes.every((c) => c.category === "wayback-attempt")
                     ? waybackAttemptCardTitle(tCt, changes)
@@ -1353,9 +1354,9 @@ function TimelineSnapshotItem({
               </div>
             ) : null}
             {changes.map((c, ci) => {
-              const isPolicyEntry = c.category === "privacy-policy";
+              const isPolicy = isPolicyEntry(c);
               const isWaybackAttempt = c.category === "wayback-attempt";
-              const hasVersion = isPolicyEntry && !!c.policy_version_id;
+              const hasVersion = isPolicy && !!c.policy_version_id;
               const entryKey = `${snapshot.id}:${ci}`;
               const isPreviewOpen = expandedPreview === entryKey;
               const isDiffOpen = expandedDiff === entryKey;
@@ -1366,13 +1367,11 @@ function TimelineSnapshotItem({
                 ? diffs[c.policy_version_id as string]
                 : undefined;
 
-              const isPolicyError = isPolicyEntry && c.policy_event === "error";
               // A failed check renders from what it says rather than the
               // stored English (lib/policy-event-copy.ts), so the raw
               // resolver error never reads like a security block.
-              const policyFailure = isPolicyError
-                ? describePolicyFailure(c)
-                : null;
+              const policyFailure = describePolicyFailure(c);
+              const isPolicyError = policyFailure !== null;
               let policyFailureTitle: string | null = null;
               let policyFailureReason: string | null = null;
               if (policyFailure) {
@@ -1413,7 +1412,7 @@ function TimelineSnapshotItem({
                     title={
                       isPolicyError
                         ? tCt("policy_rescrape_failed")
-                        : isPolicyEntry
+                        : isPolicy
                           ? tCt("policy_change")
                           : isWaybackFailed
                             ? tCt("wayback_save_now_failed")
@@ -1424,7 +1423,7 @@ function TimelineSnapshotItem({
                   >
                     {isPolicyError
                       ? "⚠"
-                      : isPolicyEntry
+                      : isPolicy
                         ? "📄"
                         : isWaybackFailed
                           ? "⚠"
