@@ -154,9 +154,10 @@ Going forward, changes are recorded here as they land.
   looked like a security block. That error was also given when the site's
   address simply couldn't be looked up, for instance while offline; a lookup
   failure and an address on a private network now get different messages.
-  History and the cross-app changelog use the same wording. When the
-  description is unfamiliar, both say "Couldn't check the privacy policy."
-  and show the reason if available. Empty detail lines are skipped.
+  History, the cross-app changelog and the review panel all say "Couldn't
+  check the privacy policy." when the description is unfamiliar. They show
+  the reason when available and skip blank detail lines. The review panel
+  no longer offers "View policy change" for a failed check.
 - The Settings sidebar keeps its place and your search when you switch
   groups. Selecting a section no longer sends you back to the top first
   or pulls you back after you start scrolling.

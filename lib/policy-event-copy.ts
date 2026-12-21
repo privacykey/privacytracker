@@ -118,7 +118,7 @@ export function describePolicyFailure(
   };
 }
 
-/** Shared by the app History timeline and the cross-app feed. */
+/** Shared by History, the cross-app feed and the change review panel. */
 export function formatPolicyFailure(
   entry: ChangeEntry,
   t: (key: string, values?: Record<string, string>) => string

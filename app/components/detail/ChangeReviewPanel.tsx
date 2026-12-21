@@ -11,6 +11,7 @@ import type {
 } from "../../../lib/changelog-types";
 import { SNOOZE_DAYS_OPTIONS } from "../../../lib/changelog-types";
 import { labelClassFromChangeSeverity } from "../../../lib/label-class";
+import { formatPolicyFailure } from "../../../lib/policy-event-copy";
 import { CATEGORY_META, SEVERITY_CONFIG } from "../../../lib/privacy-meta";
 import { CategoryIcon, Icon } from "../icons/Icon";
 import LabelClassChip from "../LabelClassChip";
@@ -581,6 +582,7 @@ function ChangeReviewEvent({
   onViewChange?: () => void;
 }) {
   const tDetail = useTranslations("app_detail");
+  const tCt = useTranslations("changelog_timeline");
   return (
     <div className="change-review-event">
       {/* The row shows the date; the full stamp with the time is in the
@@ -593,37 +595,44 @@ function ChangeReviewEvent({
       </div>
       <ul className="change-review-list">
         {event.changes.map((entry, idx) => {
-          const cls = classifyChange(entry);
+          const failure = formatPolicyFailure(entry, tCt);
+          const details = failure?.details ?? entry.details;
+          const cls = failure ? null : classifyChange(entry);
           // The English `SEVERITY_CONFIG.label` stays the matcher for the
           // (English) server-side change descriptions; the chip renders
           // the class in the shared, localised words.
-          const labelClass = labelClassFromChangeSeverity(cls.severity);
-          const isPolicyChange = entry.category === "privacy-policy";
+          const labelClass = cls
+            ? labelClassFromChangeSeverity(cls.severity)
+            : null;
+          const isPolicyChange =
+            !failure && entry.category === "privacy-policy";
           return (
             <li
-              className={`change-review-item change-review-item-${entry.type} change-review-sev-${cls.severity}`}
+              className={`change-review-item change-review-item-${failure ? "policy" : entry.type} change-review-sev-${cls?.severity ?? "none"}`}
               key={idx}
             >
               <span aria-hidden="true" className="change-review-icon">
-                {entry.type === "added"
-                  ? "＋"
-                  : entry.type === "removed"
-                    ? "−"
-                    : "~"}
+                {failure
+                  ? "⚠"
+                  : entry.type === "added"
+                    ? "＋"
+                    : entry.type === "removed"
+                      ? "−"
+                      : "~"}
               </span>
               <div className="change-review-body">
                 <div className="change-review-desc">
-                  {cls.categoryIcon && (
+                  {cls?.categoryIcon && (
                     <span className="change-review-cat-icon">
                       <CategoryIcon category={cls.categoryIcon} size={15} />
                     </span>
                   )}
-                  {entry.description}
+                  {failure?.title ?? entry.description}
                 </div>
                 {labelClass && <LabelClassChip labelClass={labelClass} />}
-                {entry.details && entry.details.length > 0 && (
+                {details && details.length > 0 && (
                   <div className="change-review-details">
-                    {entry.details.join(", ")}
+                    {details.join(", ")}
                   </div>
                 )}
                 {/* Privacy-policy entries get a "view change" button.

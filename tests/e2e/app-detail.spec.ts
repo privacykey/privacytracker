@@ -381,6 +381,23 @@ browserFlow(
 
     await page.goto(`/apps/${appId}`);
     await expect(page.locator("h1.detail-hero-name")).toHaveText("Instagram");
+    // The review panel shows the real label change alongside the failure.
+    // A failed check has no policy diff to open.
+    const review = page
+      .locator(".change-review-event")
+      .filter({
+        hasText: "Added Location under Data Used to Track You",
+      })
+      .filter({ hasText: "HTTP 503" });
+    const failedCheck = review.locator(".change-review-item").filter({
+      hasText: "Couldn't check the privacy policy.",
+    });
+    await expect(failedCheck.locator(".change-review-icon")).toHaveText("⚠");
+    await expect(failedCheck.locator(".change-review-details")).toHaveText(
+      "HTTP 503"
+    );
+    await expect(failedCheck.getByRole("button")).toHaveCount(0);
+
     await expect(async () => {
       await page.locator("#tab-changelog").click();
       await expect(page.locator(".timeline-fold")).toBeVisible({
