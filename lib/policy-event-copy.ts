@@ -77,6 +77,13 @@ export function classifyPolicyFailure(
   return "other";
 }
 
+/** The event identifies the failure even if the description is unfamiliar. */
+export function isPolicyFailure(
+  entry: Pick<ChangeEntry, "category" | "type" | "policy_event">
+): boolean {
+  return isPolicyEntry(entry) && entry.policy_event === "error";
+}
+
 /**
  * The copy for `entry` when it records a failed policy check, else null
  * (any other entry renders as it always has).
@@ -87,7 +94,7 @@ export function describePolicyFailure(
     "category" | "type" | "policy_event" | "description" | "details"
   >
 ): PolicyFailureCopy | null {
-  if (!isPolicyEntry(entry) || entry.policy_event !== "error") {
+  if (!isPolicyFailure(entry)) {
     return null;
   }
   const description = entry.description ?? "";

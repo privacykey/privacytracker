@@ -14,13 +14,15 @@ import {
   formatDate as formatDateWithMode,
 } from "../../lib/date-format";
 import { useDateFormat } from "../../lib/date-format-hook";
-import { describePolicyFailure } from "../../lib/policy-event-copy";
+import {
+  describePolicyFailure,
+  isPolicyFailure,
+} from "../../lib/policy-event-copy";
 import { scrollPulse } from "../../lib/scroll-pulse";
 import {
   type FoldedRun,
   foldSummaryMessage,
   foldTimeline,
-  isPolicyEntry,
   sameLocalDay,
   sameLocalYear,
 } from "../../lib/timeline-fold";
@@ -1295,7 +1297,10 @@ function TimelineSnapshotItem({
                 ? tCt("card_wayback_reconstruction", {
                     count: changes.length,
                   })
-                : changes.every(isPolicyEntry)
+                : changes.every(
+                      (c) =>
+                        c.category === "privacy-policy" || isPolicyFailure(c)
+                    )
                   ? policyCardTitle(tCt, changes)
                   : changes.every((c) => c.category === "wayback-attempt")
                     ? waybackAttemptCardTitle(tCt, changes)
@@ -1354,9 +1359,9 @@ function TimelineSnapshotItem({
               </div>
             ) : null}
             {changes.map((c, ci) => {
-              const isPolicy = isPolicyEntry(c);
+              const isPolicyEntry = c.category === "privacy-policy";
               const isWaybackAttempt = c.category === "wayback-attempt";
-              const hasVersion = isPolicy && !!c.policy_version_id;
+              const hasVersion = isPolicyEntry && !!c.policy_version_id;
               const entryKey = `${snapshot.id}:${ci}`;
               const isPreviewOpen = expandedPreview === entryKey;
               const isDiffOpen = expandedDiff === entryKey;
@@ -1412,7 +1417,7 @@ function TimelineSnapshotItem({
                     title={
                       isPolicyError
                         ? tCt("policy_rescrape_failed")
-                        : isPolicy
+                        : isPolicyEntry
                           ? tCt("policy_change")
                           : isWaybackFailed
                             ? tCt("wayback_save_now_failed")
@@ -1423,7 +1428,7 @@ function TimelineSnapshotItem({
                   >
                     {isPolicyError
                       ? "⚠"
-                      : isPolicy
+                      : isPolicyEntry
                         ? "📄"
                         : isWaybackFailed
                           ? "⚠"

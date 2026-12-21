@@ -122,6 +122,17 @@ test("anything but a failed policy check renders as before", () => {
     { ...failed("fetch failed"), policy_event: "first" as const },
     { ...failed("fetch failed"), policy_event: "changed" as const },
     {
+      type: "policy" as const,
+      policy_event: "same" as const,
+      description: "Policy checked",
+    },
+    {
+      type: "modified" as const,
+      category: "accessibility" as const,
+      policy_event: "error" as const,
+      description: "Lookup failed",
+    },
+    {
       type: "added" as const,
       category: "privacy-label" as const,
       description: "Added",
