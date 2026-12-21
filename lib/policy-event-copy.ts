@@ -117,3 +117,35 @@ export function describePolicyFailure(
     details,
   };
 }
+
+/** Shared by the app History timeline and the cross-app feed. */
+export function formatPolicyFailure(
+  entry: ChangeEntry,
+  t: (key: string, values?: Record<string, string>) => string
+): { title: string; details: string[] } | null {
+  const failure = describePolicyFailure(entry);
+  if (!failure) {
+    return null;
+  }
+  const { host, kind, reason, details } = failure;
+  if (kind === "unusable") {
+    return {
+      title: host
+        ? t("policy_check_unusable_title", { host })
+        : t("policy_check_unusable_title_no_host"),
+      details,
+    };
+  }
+  const title = host
+    ? t("policy_check_failed_title", { host })
+    : t("policy_check_failed_title_no_host");
+  if (reason === "other") {
+    return { title, details };
+  }
+  const reasonKeys = {
+    unreachable: "policy_check_reason_unreachable",
+    private_address: "policy_check_reason_private_address",
+    timeout: "policy_check_reason_timeout",
+  };
+  return { title, details: [t(reasonKeys[reason])] };
+}

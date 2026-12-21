@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   classifyPolicyFailure,
   describePolicyFailure,
+  formatPolicyFailure,
 } from "../../lib/policy-event-copy";
 
 function failed(detail: string, host = "service.vic.gov.au") {
@@ -102,6 +103,42 @@ test("unknown descriptions give a failed check no host but keep its reason", () 
       }
     );
   }
+});
+
+test("type-only errors use the first nonblank reason even without a known description", () => {
+  const entry = {
+    type: "policy" as const,
+    policy_event: "error" as const,
+    description: "Policy lookup failed",
+    details: ["  ", "fetch failed"],
+  };
+  assert.deepEqual(
+    formatPolicyFailure(entry, (key) => key),
+    {
+      title: "policy_check_failed_title_no_host",
+      details: ["policy_check_reason_unreachable"],
+    }
+  );
+});
+
+test("category-only errors preserve nonblank details for an unknown reason", () => {
+  const entry = {
+    ...failed("HTTP 404"),
+    type: "modified" as const,
+    description: "Policy lookup failed",
+    details: ["  ", "HTTP 404", "", "Fetched via direct."],
+  };
+  assert.deepEqual(
+    formatPolicyFailure(entry, (key) => key),
+    {
+      title: "policy_check_failed_title_no_host",
+      details: ["HTTP 404", "Fetched via direct."],
+    }
+  );
+  assert.deepEqual(
+    formatPolicyFailure(failed("  "), (key) => key)?.details,
+    []
+  );
 });
 
 test("an unusable page keeps its stored reason", () => {

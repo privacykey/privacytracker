@@ -335,6 +335,14 @@ browserFlow(
             category: "privacy-label",
             description: "Added Location under Data Used to Track You",
           },
+          // A genuine label change can share a feed snapshot with a failed check.
+          {
+            type: "modified",
+            category: "privacy-policy",
+            policy_event: "error",
+            description: "Policy lookup failed",
+            details: ["  ", "HTTP 503", ""],
+          },
         ]),
         "scheduled"
       );
@@ -431,5 +439,17 @@ browserFlow(
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(fold.locator(".timeline-item")).toHaveCount(0);
+
+    const mixedRow = page.locator(".timeline > .timeline-item").first();
+    await expect(mixedRow.getByText("HTTP 503", { exact: true })).toBeVisible();
+
+    await page.goto("/changelog");
+    const failure = page.locator(".changelog-row").filter({
+      hasText: "Couldn't check the privacy policy.",
+    });
+    await expect(failure.locator(".policy-error")).toBeVisible();
+    await expect(failure.locator(".changelog-row-details li")).toHaveText([
+      "HTTP 503",
+    ]);
   }
 );

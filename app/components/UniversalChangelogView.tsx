@@ -22,6 +22,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChangeEntry } from "../../lib/changelog-types";
 import { formatDate } from "../../lib/date-format";
 import { useDateFormat } from "../../lib/date-format-hook";
+import {
+  formatPolicyFailure,
+  isPolicyFailure,
+} from "../../lib/policy-event-copy";
 import AppChangeTimeline from "./charts/AppChangeTimeline";
 
 interface AppForFilter {
@@ -190,7 +194,7 @@ function formatIsoDatePreview(
  * this page.
  */
 function iconForEntry(entry: ChangeEntry): { glyph: string; cls: string } {
-  if (entry.category === "privacy-policy") {
+  if (entry.category === "privacy-policy" || isPolicyFailure(entry)) {
     return {
       glyph: entry.policy_event === "error" ? "⚠" : "📄",
       cls: `timeline-change-icon policy${entry.policy_event === "error" ? " policy-error" : ""}`,
@@ -243,7 +247,7 @@ type ViewLinkKind =
 
 function viewLinkKindForEntry(entry: ChangeEntry): ViewLinkKind {
   const category = entry.category ?? "privacy-label";
-  if (category === "privacy-policy") {
+  if (category === "privacy-policy" || isPolicyFailure(entry)) {
     if (entry.policy_event === "changed") {
       return "policy_change";
     }
@@ -282,7 +286,7 @@ function viewLinkKindForEntry(entry: ChangeEntry): ViewLinkKind {
 function detailHrefForEntry(row: UniversalChangeRow): string {
   const base = `/apps/${row.appId}`;
   const category = row.entry.category ?? "privacy-label";
-  if (category === "privacy-policy") {
+  if (category === "privacy-policy" || isPolicyFailure(row.entry)) {
     return row.entry.policy_event === "changed"
       ? `${base}#changelog`
       : `${base}#policy`;
@@ -350,6 +354,7 @@ export default function UniversalChangelogView({
   const t = useTranslations("changelog_page");
   const tFilters = useTranslations("changelog_page.filters");
   const tRow = useTranslations("changelog_page.row");
+  const tCt = useTranslations("changelog_timeline");
   // Picks up the user's date-format preference from /api/date-format
   // and re-renders dates whenever the preference is broadcast (Settings
   // → Appearance → Date format).
@@ -584,6 +589,7 @@ export default function UniversalChangelogView({
                 entryHref={detailHrefForEntry(r)}
                 key={r.id}
                 openAppAria={(name) => tRow("open_app_aria", { name })}
+                policyFailure={formatPolicyFailure(r.entry, tCt)}
                 row={r}
                 viewEntryLabel={tRow("view_app_link", {
                   kind: viewLinkKindForEntry(r.entry),
@@ -624,6 +630,7 @@ export default function UniversalChangelogView({
  */
 function UniversalChangelogRow({
   row,
+  policyFailure,
   dateMode,
   entryHref,
   viewEntryLabel,
@@ -632,6 +639,7 @@ function UniversalChangelogRow({
   detailsMore,
 }: {
   row: UniversalChangeRow;
+  policyFailure: ReturnType<typeof formatPolicyFailure>;
   dateMode: Parameters<typeof formatDate>[1];
   entryHref: string;
   viewEntryLabel: string;
@@ -642,7 +650,7 @@ function UniversalChangelogRow({
   const icon = iconForEntry(row.entry);
   // Show at most three detail-list items inline so a single row never
   // dominates the feed. The "+ N more" line picks up the leftover.
-  const details = row.entry.details ?? [];
+  const details = policyFailure?.details ?? row.entry.details ?? [];
   const visibleDetails = details.slice(0, 3);
   const overflow = details.length - visibleDetails.length;
   const waybackUrl =
@@ -688,7 +696,9 @@ function UniversalChangelogRow({
             </span>
           )}
         </div>
-        <p className="changelog-row-desc">{row.entry.description}</p>
+        <p className="changelog-row-desc">
+          {policyFailure?.title ?? row.entry.description}
+        </p>
         {visibleDetails.length > 0 && (
           <ul className="changelog-row-details">
             {visibleDetails.map((d, i) => (
